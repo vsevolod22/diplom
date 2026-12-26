@@ -171,6 +171,14 @@ export async function translationSourceVersion(vulnerabilityId: string, assessme
 
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+function sameSource(left: TranslationContext['source'], right: TranslationContext['source']) {
+  return (
+    left.source === right.source &&
+    left.provenanceRef === right.provenanceRef &&
+    left.language === right.language
+  );
+}
+
 export function sameTranslationBinding(
   value: TranslationReply | TranslationContext,
   context: TranslationContext,
@@ -181,9 +189,7 @@ export function sameTranslationBinding(
     value.assessmentIndex === context.assessmentIndex &&
     value.sourceVersion === context.sourceVersion &&
     value.targetLanguage === context.targetLanguage &&
-    value.source.source === context.source.source &&
-    value.source.provenanceRef === context.source.provenanceRef &&
-    value.source.language === context.source.language
+    sameSource(value.source, context.source)
   );
 }
 export function translatableField(field: AdvisoryAssessment['title'], limit = 4096) {
@@ -197,20 +203,18 @@ export function translatableField(field: AdvisoryAssessment['title'], limit = 40
     !/https?:|mailto:|\b[A-Za-z0-9.-]+\.(?:com|net|org|io|ru|test|invalid)\b/iu.test(field.value)
   );
 }
+const TITLE_BYTE_LIMIT = 512;
+
 export function hasTranslationText(assessment: AdvisoryAssessment) {
-  return translatableField(assessment.title, 512) || translatableField(assessment.description);
+  return translatableField(assessment.title, TITLE_BYTE_LIMIT) || translatableField(assessment.description);
 }
 export function matchesTranslationSource(context: TranslationContext, assessment: AdvisoryAssessment) {
-  return (
-    context.source.source === assessment.source &&
-    context.source.provenanceRef === assessment.provenanceRef &&
-    context.source.language === assessment.language
-  );
+  return sameSource(context.source, assessment);
 }
 export function matchesTranslationFields(reply: TranslationReply, assessment: AdvisoryAssessment) {
   // The server may further restrict egress. A hidden/ineligible field can never acquire translated text.
   return (
-    (reply.translation.title === null || translatableField(assessment.title, 512)) &&
+    (reply.translation.title === null || translatableField(assessment.title, TITLE_BYTE_LIMIT)) &&
     (reply.translation.description === null || translatableField(assessment.description))
   );
 }

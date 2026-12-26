@@ -50,29 +50,25 @@ function validRemediationFinding(value: {
   cveId?: string;
   fixedVersionReported?: boolean;
 }): boolean {
-  const hasFields = ['packageName', 'installedVersion', 'fixedVersion'].some((key) =>
+  const hasPackageFields = ['packageName', 'installedVersion', 'fixedVersion'].some((key) =>
     Object.hasOwn(value, key),
   );
+
+  if (value.check !== 'vuln') {
+    return !hasPackageFields;
+  }
+
   const kind = typeof value.cveId === 'string' ? vulnerabilityIdentifierKind(value.cveId) : undefined;
 
-  if (
-    value.check === 'vuln' &&
-    (!kind ||
-      (kind === 'cve'
-        ? value.identifierKind !== undefined && value.identifierKind !== kind
-        : value.identifierKind !== kind || value.ecosystem !== 'deb'))
-  ) {
+  if (!kind || (kind !== 'cve' && value.ecosystem !== 'deb')) {
     return false;
   }
 
-  if (!hasFields) {
-    return true;
+  if (!hasPackageFields) {
+    return value.identifierKind === kind || (kind === 'cve' && value.identifierKind === undefined);
   }
 
   return (
-    value.check === 'vuln' &&
-    typeof value.cveId === 'string' &&
-    kind !== undefined &&
     value.identifierKind === kind &&
     !!value.ecosystem &&
     typeof value.packageName === 'string' &&

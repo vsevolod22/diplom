@@ -80,12 +80,32 @@ export function parseCapabilities(v: unknown): RuntimeCapabilities {
 
   return c as RuntimeCapabilities;
 }
+
+function runtimeErrorCode(status: number) {
+  switch (status) {
+    case 503:
+      return 'RUNTIME_UNAVAILABLE';
+    case 401:
+    case 403:
+      return 'NOT_AUTHORIZED';
+    default:
+      return 'RUNTIME_REQUEST_FAILED';
+  }
+}
+
 export class RuntimeTransport {
   private readonly prefix = '/api/v1/browser/runtime';
   constructor(
     readonly subject: string,
     private readonly current: () => boolean,
   ) {}
+
+  private assertCurrent(signal?: AbortSignal) {
+    if (!this.current() || signal?.aborted) {
+      throw new Error('RUNTIME_ACCESS_CHANGED');
+    }
+  }
+
   private async request<T>(
     path: string,
     parse: (v: unknown) => T | Promise<T>,
@@ -93,9 +113,7 @@ export class RuntimeTransport {
     signal?: AbortSignal,
     rawBody?: string,
   ): Promise<T> {
-    if (!this.current()) {
-      throw new Error('RUNTIME_ACCESS_CHANGED');
-    }
+    this.assertCurrent();
 
     const bytes = rawBody ?? (body === undefined ? undefined : canonical(body));
 
@@ -112,19 +130,11 @@ export class RuntimeTransport {
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
     });
 
-    if (!this.current()) {
-      throw new Error('RUNTIME_ACCESS_CHANGED');
-    }
+    this.assertCurrent();
 
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(
-        response.status === 503
-          ? 'RUNTIME_UNAVAILABLE'
-          : response.status === 401 || response.status === 403
-            ? 'NOT_AUTHORIZED'
-            : 'RUNTIME_REQUEST_FAILED',
-      );
+      throw new Error(runtimeErrorCode(response.status));
     }
 
     if (!response.body) {
@@ -154,21 +164,18 @@ export class RuntimeTransport {
       await reader.cancel();
     }
 
-    if (!this.current()) {
-      throw new Error('RUNTIME_ACCESS_CHANGED');
+    this.assertCurrent();
+
+    // The isolated runtime build includes only this transport and the runtime contract modules.
+    const bytesRead = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytesRead.set(chunk, offset);
+      offset += chunk.length;
     }
 
-    const all = new Uint8Array(size);
-    let at = 0;
-    for (const c of chunks) {
-      all.set(c, at);
-      at += c.length;
-    }
-    const result = await parse(parseRuntimeJson(all));
-
-    if (!this.current() || signal?.aborted) {
-      throw new Error('RUNTIME_ACCESS_CHANGED');
-    }
+    const result = await parse(parseRuntimeJson(bytesRead));
+    this.assertCurrent(signal);
 
     return result;
   }

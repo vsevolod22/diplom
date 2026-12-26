@@ -13,11 +13,16 @@ import { originForRequest, tokenFrom } from '../auth/auth.controller.js';
 import type { Identity } from '../security/identity.js';
 import { browserIdentity, type BrowserRequest, type BrowserScanLocalOrigin } from './browser-identity.js';
 import { translationBodyParsed } from './translation-ingress.js';
-import { OpenRouterProvider, configError, type LlmProvider } from './openrouter-provider.js';
+import {
+  OpenRouterProvider,
+  configError,
+  type LlmProvider,
+  type UsageReceipt,
+} from './openrouter-provider.js';
 import type { LlmPolicy } from './policy.js';
 import { prepareTranslation } from './prepared-request.js';
 import type { TranslationQuotaAttempt } from './quota-ledger.js';
-import { quotaUnavailable } from './quota-policy.js';
+import { quotaUnavailable, type QuotaPolicy } from './quota-policy.js';
 import type { LlmQuotaRuntime } from './quota-runtime.js';
 
 import { reportBinding } from './history-contract.js';
@@ -39,6 +44,7 @@ import {
   translationRequest,
   validateTranslationReply,
   type TranslationSnapshot,
+  type TranslationText,
 } from './translation-contract.js';
 
 type Runtime = {
@@ -57,6 +63,151 @@ function requireActive(signal?: AbortSignal): void {
   const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
   stoppedDiagnostic(signal, error);
   throw error;
+}
+
+function requireCurrentSource(initial: TranslationSnapshot, snapshot: TranslationSnapshot): void {
+  if (
+    snapshot.reportVersion !== initial.reportVersion ||
+    snapshot.digest !== initial.digest ||
+    snapshot.platform !== initial.platform
+  ) {
+    throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
+  }
+
+  if (snapshot.sourceVersion !== initial.sourceVersion) {
+    throw new ConflictException({ errorCode: 'LLM_STALE_SOURCE' });
+  }
+}
+
+function attemptDeadline(startedAt: number, input: number, policy: LlmPolicy, quotaPolicy: QuotaPolicy) {
+  if (input > quotaPolicy.requestInput) {
+    throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' });
+  }
+
+  // Receipt expiry starts at reservation. Leave room for the receipt's SQLite write lock.
+  const timeoutMs = Math.min(policy.timeoutMs, quotaPolicy.receiptMs - quotaPolicy.busyMs - 1);
+
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
+    throw quotaUnavailable();
+  }
+
+  return startedAt + timeoutMs;
+}
+
+function bindQuota(quotas: LlmQuotaRuntime) {
+  const ledger = quotas.ledger();
+  const quotaPolicy = ledger.policy;
+  const quotaVersion = quotaPolicy.version;
+
+  function requireCurrentLedger() {
+    const activeLedger = quotas.ledger();
+
+    if (activeLedger !== ledger || activeLedger.policy.version !== quotaVersion) {
+      throw quotaUnavailable();
+    }
+  }
+
+  return { ledger, quotaPolicy, requireCurrentLedger };
+}
+
+function startDeadline(controller: AbortController, deadlineAt: number) {
+  const abortDeadline = () => abortDiagnostic(controller, 'deadline');
+  const checkDeadline = () => {
+    // Synchronous fencing can run past the deadline before the timer callback runs.
+    if (Date.now() >= deadlineAt) {
+      abortDeadline();
+    }
+
+    requireActive(controller.signal);
+  };
+  checkDeadline();
+  const timer = setTimeout(abortDeadline, Math.max(0, deadlineAt - Date.now()));
+
+  return { checkDeadline, timer };
+}
+
+function translationAccounting(
+  { quotaPolicy, requireCurrentLedger }: ReturnType<typeof bindQuota>,
+  reservation: TranslationQuotaAttempt,
+  busyMs: number,
+  checkDeadline: () => void,
+) {
+  let observed = false;
+  let dispatched = false;
+  const receipt: UsageReceipt = {
+    policy: quotaPolicy,
+    observe(usage) {
+      // Late receipts still count against this attempt after revocation or abort.
+      if (!reservation.observe(usage)) {
+        throw quotaUnavailable();
+      }
+
+      observed = true;
+    },
+  };
+
+  function dispatch(send: () => void): void {
+    if (dispatched) {
+      throw quotaUnavailable();
+    }
+
+    requireCurrentLedger();
+    checkDeadline();
+    const accepted = reservation.dispatchGuarded(busyMs, checkDeadline, () => {
+      dispatched = true;
+      send();
+    });
+
+    if (!accepted) {
+      throw quotaUnavailable();
+    }
+  }
+
+  function requireComplete(): void {
+    if (!observed || !dispatched) {
+      throw quotaUnavailable();
+    }
+  }
+
+  return { receipt, dispatch, requireComplete };
+}
+
+function translationResponse(snapshot: TranslationSnapshot, translation: TranslationText, policy: LlmPolicy) {
+  const value = {
+    ...translationBinding(snapshot),
+    source: snapshot.source,
+    translation,
+    machineTranslated: true as const,
+    targetLanguage: 'ru' as const,
+    model: policy.model,
+    provider: 'OpenRouter' as const,
+    generatedAt: new Date().toISOString(),
+  };
+
+  if (Buffer.byteLength(JSON.stringify(value)) > policy.responseBytes) {
+    throw new ServiceUnavailableException({ errorCode: 'LLM_RESPONSE_LIMIT' });
+  }
+
+  return value;
+}
+
+function translationError(error: unknown): HttpException {
+  if (!(error instanceof HttpException)) {
+    return new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
+  }
+
+  const value = error.getResponse();
+
+  if (
+    value &&
+    typeof value === 'object' &&
+    'errorCode' in value &&
+    value.errorCode === 'LLM_INVALID_RESPONSE'
+  ) {
+    diagnose(error, 'content', 'invalid_content');
+  }
+
+  return error;
 }
 
 // An operation of LlmService, sharing its runtime, provider, quotas and capacity.
@@ -138,17 +289,7 @@ export class TranslationService {
         initial.findingId,
         initial.assessmentIndex,
         (snapshot) => {
-          if (
-            snapshot.reportVersion !== initial.reportVersion ||
-            snapshot.digest !== initial.digest ||
-            snapshot.platform !== initial.platform
-          ) {
-            throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-          }
-
-          if (snapshot.sourceVersion !== initial.sourceVersion) {
-            throw new ConflictException({ errorCode: 'LLM_STALE_SOURCE' });
-          }
+          requireCurrentSource(initial, snapshot);
 
           return action();
         },
@@ -219,12 +360,7 @@ export class TranslationService {
       write: (action) => this.current(access, snapshot, policy, undefined, action),
     };
   }
-  async generate(
-    request: BrowserRequest,
-    scanId: string,
-    body: unknown,
-    signal: AbortSignal,
-  ): Promise<TranslationResult> {
+  private authorizeGeneration(request: BrowserRequest, scanId: string, body: unknown) {
     const access = this.access(request, true),
       input = translationRequest(body);
 
@@ -281,6 +417,17 @@ export class TranslationService {
 
         return action();
       });
+
+    return { access, snapshot, policy, current };
+  }
+
+  async generate(
+    request: BrowserRequest,
+    scanId: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<TranslationResult> {
+    const { access, snapshot, policy, current } = this.authorizeGeneration(request, scanId, body);
     const releaseCapacity = this.acquire(access.identity.subject);
     let transferred = false,
       released = false;
@@ -304,33 +451,11 @@ export class TranslationService {
     try {
       current(controller.signal, () => undefined);
       const prepared = prepareTranslation(snapshot.text, policy);
-      const ledger = this.quotas.ledger();
-      const quotaPolicy = ledger.policy,
-        quotaVersion = quotaPolicy.version;
-
-      if (prepared.reserve.input > quotaPolicy.requestInput) {
-        throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' });
-      }
-
-      // Receipt expiry starts at reservation. Start the budget earlier and leave room for the receipt's SQLite write lock.
-      const timeoutMs = Math.min(policy.timeoutMs, quotaPolicy.receiptMs - quotaPolicy.busyMs - 1);
-
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
-        throw quotaUnavailable();
-      }
-
-      const deadlineAt = startedAt + timeoutMs;
-      const abortDeadline = () => abortDiagnostic(controller, 'deadline');
-      const checkDeadline = () => {
-        // Synchronous fencing can run past the deadline before the timer callback runs.
-        if (Date.now() >= deadlineAt) {
-          abortDeadline();
-        }
-
-        requireActive(controller.signal);
-      };
-      checkDeadline();
-      deadline = setTimeout(abortDeadline, Math.max(0, deadlineAt - Date.now()));
+      const quota = bindQuota(this.quotas);
+      const { ledger, quotaPolicy } = quota;
+      const deadlineAt = attemptDeadline(startedAt, prepared.reserve.input, policy, quotaPolicy);
+      const { checkDeadline, timer } = startDeadline(controller, deadlineAt);
+      deadline = timer;
       const busyMs = Math.min(TRANSLATION.busyMs, quotaPolicy.busyMs);
       reservation = current(controller.signal, () =>
         ledger.withBusyTimeout(busyMs, () => {
@@ -343,7 +468,6 @@ export class TranslationService {
           );
         }),
       );
-      const boundReservation = reservation;
       checkDeadline();
       const provider = this.runtime.provider();
 
@@ -351,91 +475,24 @@ export class TranslationService {
         throw configError();
       }
 
-      let observed = false,
-        dispatched = false;
-      const operation = provider.generateGuarded(
+      const accounting = translationAccounting(quota, reservation, busyMs, checkDeadline);
+      const raw = await provider.generateGuarded(
         prepared,
         policy,
         controller.signal,
-        {
-          policy: quotaPolicy,
-          observe: (usage) => {
-            // A late receipt accounts against this attempt even after revocation/abort; it cannot publish or resend.
-            if (!boundReservation.observe(usage)) {
-              throw quotaUnavailable();
-            }
-
-            observed = true;
-          },
-        },
-        (send) =>
-          current(controller.signal, () => {
-            if (dispatched) {
-              throw quotaUnavailable();
-            }
-
-            const activeLedger = this.quotas.ledger();
-
-            if (activeLedger !== ledger || activeLedger.policy.version !== quotaVersion) {
-              throw quotaUnavailable();
-            }
-
-            checkDeadline();
-
-            if (
-              !boundReservation.dispatchGuarded(busyMs, checkDeadline, () => {
-                dispatched = true;
-                send();
-              })
-            ) {
-              throw quotaUnavailable();
-            }
-          }),
+        accounting.receipt,
+        (send) => current(controller.signal, () => accounting.dispatch(send)),
       );
-      const raw = await operation;
-
-      if (!observed || !dispatched) {
-        throw quotaUnavailable();
-      }
-
+      accounting.requireComplete();
       checkDeadline();
       const translation = validateTranslationReply(raw, snapshot.text);
       current(controller.signal, () => undefined);
-      const value = {
-        ...translationBinding(snapshot),
-        source: snapshot.source,
-        translation,
-        machineTranslated: true as const,
-        targetLanguage: 'ru' as const,
-        model: policy.model,
-        provider: 'OpenRouter' as const,
-        generatedAt: new Date().toISOString(),
-      };
-
-      if (Buffer.byteLength(JSON.stringify(value)) > policy.responseBytes) {
-        throw new ServiceUnavailableException({ errorCode: 'LLM_RESPONSE_LIMIT' });
-      }
-
+      const value = translationResponse(snapshot, translation, policy);
       transferred = true;
 
       return { value, write: (action) => current(signal, action), release };
     } catch (error) {
-      if (error instanceof HttpException) {
-        const value = error.getResponse();
-
-        if (
-          value &&
-          typeof value === 'object' &&
-          'errorCode' in value &&
-          value.errorCode === 'LLM_INVALID_RESPONSE'
-        ) {
-          diagnose(error, 'content', 'invalid_content');
-        }
-
-        throw error;
-      }
-
-      throw new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
+      throw translationError(error);
     } finally {
       if (reservation) {
         try {

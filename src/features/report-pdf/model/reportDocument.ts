@@ -13,3 +13,21 @@ export type ReportDocument = {
   findings: Array<{ title: string; rows: FindingAdvice[] }>;
   notes: string[];
 };
+
+export function checkedCoverage(
+  label: string,
+  count: number | null | undefined,
+  inventoryLabel?: 'Пакетов' | 'Записей в lock-файлах',
+  omission?: string,
+): ReportDocument['coverage'][number] {
+  const result =
+    count == null
+      ? 'Выполнено, количество неизвестно'
+      : `${inventoryLabel ?? 'Находок в проверенной области'}: ${count}`;
+
+  return {
+    label,
+    result: omission ? `${result}. ${omission}` : result,
+    tone: count == null || omission || (!inventoryLabel && count > 0) ? 'warning' : 'ok',
+  };
+}

@@ -14,6 +14,9 @@ export function repositoryName(input: string): string | null {
   return canonicalGitHubCommitUrl(`https://github.com/${name}/commit/${'0'.repeat(40)}`) ? name : null;
 }
 
+const SEARCH_PAGE_SIZE = 6;
+const SEARCH_RESULT_LIMIT = 1000;
+
 const publicRepo = z.object({
   full_name: z.string(),
   private: z.literal(false),
@@ -31,6 +34,21 @@ export class GitHubReadLimit extends Error {
   }
 }
 
+function readLimitError(response: Response): Error {
+  const reset = response.headers.get('x-ratelimit-reset');
+  const resetAt =
+    response.headers.get('x-ratelimit-remaining') === '0' && reset && /^\d+$/.test(reset)
+      ? Number(reset) * 1000
+      : 0;
+  const retryAt = retryAfterDeadline(response) ?? resetAt;
+
+  if (Number.isSafeInteger(retryAt) && retryAt > Date.now()) {
+    return new GitHubReadLimit(retryAt);
+  }
+
+  return new Error('GitHub ограничил запросы. Повторите позже или вставьте ссылку на коммит.');
+}
+
 async function get(path: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`https://api.github.com/${path}`, {
     credentials: 'omit',
@@ -41,18 +59,7 @@ async function get(path: string, signal: AbortSignal): Promise<unknown> {
   });
 
   if (response.status === 403 || response.status === 429) {
-    const reset = response.headers.get('x-ratelimit-reset');
-    const resetAt =
-      response.headers.get('x-ratelimit-remaining') === '0' && reset && /^\d+$/.test(reset)
-        ? Number(reset) * 1000
-        : 0;
-    const retryAt = retryAfterDeadline(response) ?? resetAt;
-
-    if (Number.isSafeInteger(retryAt) && retryAt > Date.now()) {
-      throw new GitHubReadLimit(retryAt);
-    }
-
-    throw new Error('GitHub ограничил запросы. Повторите позже или вставьте ссылку на коммит.');
+    throw readLimitError(response);
   }
 
   if (response.status === 404 || response.status === 409) {
@@ -95,13 +102,19 @@ export async function resolveRepository(name: string, signal: AbortSignal) {
 }
 
 export async function searchRepositories(query: string, page: number, signal: AbortSignal) {
-  const params = new URLSearchParams({ q: `${query} is:public`, per_page: '6', page: String(page) });
+  const params = new URLSearchParams({
+    q: `${query} is:public`,
+    per_page: String(SEARCH_PAGE_SIZE),
+    page: String(page),
+  });
   const data = searchResponse.parse(await get(`search/repositories?${params}`, signal));
 
   return {
     page,
     incomplete: data.incomplete_results === true,
     items: data.items.filter((repo) => repositoryName(repo.full_name) === repo.full_name.toLowerCase()),
-    more: page * 6 < Math.min(1000, data.total_count) && data.items.length === 6,
+    more:
+      page * SEARCH_PAGE_SIZE < Math.min(SEARCH_RESULT_LIMIT, data.total_count) &&
+      data.items.length === SEARCH_PAGE_SIZE,
   };
 }

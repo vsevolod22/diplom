@@ -7,8 +7,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { AuthStore, type SessionSnapshot } from '../auth/auth.store.js';
-import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
-import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { originForRequest, tokenFrom } from '../auth/auth.controller.js';
 import type { Identity } from '../security/identity.js';
 import { browserIdentity, type BrowserRequest, type BrowserScanLocalOrigin } from './browser-identity.js';
@@ -16,13 +14,10 @@ import {
   HISTORY,
   SOURCE_HISTORY_NAMESPACE,
   bytes,
-  cleanQuestion,
-  cleanText,
   hashValue,
   historyConflict,
   historyUnavailable,
   invalidHistoryRequest,
-  isId,
   historyProjection,
   mutationInputHash,
   reportBinding,
@@ -30,33 +25,39 @@ import {
   type HistoryHead,
   type ReportBinding,
 } from './history-contract.js';
-import { GITHUB_FULL_CHAT_INSTRUCTION, GITHUB_FULL_SUMMARY_SELECTOR } from './github-summary-context.js';
+import { GITHUB_FULL_SUMMARY_SELECTOR } from './github-summary-context.js';
 import { PreparedContextCache, selectPreparedHistory } from './history-context.js';
-import { chatSourcesWithinBudget } from './chat-source-budget.js';
+import { chatContext, chatTerms } from './chat-terms.js';
+import { ChatConsentRequired, chatRequest, decisionRequest, decisionSources } from './history-request.js';
+import {
+  chatContextKey,
+  requirePendingBinding,
+  verifiedFailedHead,
+  type AdmittedAttempt,
+  type ChatEvidence,
+} from './history-attempt.js';
 import { historyBodyParsed } from './history-ingress.js';
 import { HistoryRuntime } from './history-runtime.js';
+import type { HistoryStore } from './history-store.js';
 import { configError, providerFailureFromException } from './openrouter-provider.js';
 import { resolveProviderRuntime, type LegacyProviderRuntime } from './provider-runtime.js';
-import type { ProviderRuntimeSnapshot, RuntimeAttempt } from './provider-runtime-contract.js';
-import {
-  CHAT_SENT_DATA,
-  PUBLIC_CHAT_SENT_DATA,
-  CHAT_LOCAL_RETENTION,
-  type ChatReceipt,
-} from './provider-browser-contract.js';
+import type {
+  PreparedOperation,
+  ProviderRuntimeSnapshot,
+  RuntimeAttempt,
+} from './provider-runtime-contract.js';
+import type { ChatReceipt } from './provider-browser-contract.js';
 import type { LlmQuotaRuntime } from './quota-runtime.js';
 import type { QuotaLedger } from './quota-ledger.js';
 import { quotaUnavailable } from './quota-policy.js';
 import type { ReportContext, ReportReader } from './report-context.js';
-import { exact, object } from './response.js';
+import { availableUsage, profileCounts } from './report-presentation.js';
 import type { IncomingMessage } from 'node:http';
 import type { ChatDelivery } from './history-delivery.js';
 import { markGitHubAttemptUsage } from './github-attempt-usage.js';
 import { abortDiagnostic, carryDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
-import { estimateOpenAiCost } from './openai-usage.js';
-import { estimateModuleApiCost } from './moduleapi-usage.js';
-import type { OpenAiPolicy } from './openai-policy.js';
-import type { ModuleApiPolicy } from './moduleapi-policy.js';
+
+export { chatConsentSource } from './chat-terms.js';
 
 type Runtime = LegacyProviderRuntime;
 type Access = { request: BrowserRequest; identity: Identity; session: SessionSnapshot; mutation: boolean };
@@ -67,144 +68,25 @@ export type HistoryResult = {
   outputTokens?: number;
   release?(): void;
 };
-const chatPolicy = (policy: ProviderRuntimeSnapshot) => policy.chatVersion;
 type PublicChatConsent = { policyVersion: string; grantRevision: string };
-type AdmittedAttempt = { epoch: string; revision: number; requestHash: string; reservation: string };
+type ChatGeneration = ChatEvidence & {
+  access: Access;
+  scanId: string;
+  store: HistoryStore;
+  signal: AbortSignal;
+  expected: ReturnType<typeof chatRequest>['expected'];
+  consent?: PublicChatConsent;
+  inputHash: string;
+};
 type ChatPublication =
   | { kind: 'context' | 'replay'; publicPolicyVersion?: string }
   | { kind: 'delivery'; consent?: PublicChatConsent };
-// Object construction order isn't part of the terms; arrays retain their wire order.
-const canonicalDisclosure = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(canonicalDisclosure)
-    : object(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map((key) => [key, canonicalDisclosure(value[key])]),
-        )
-      : value;
 
-function publicChatTerms(
-  policy: ProviderRuntimeSnapshot,
-  report: Pick<ReportContext, 'profile' | 'scope'>,
-  github: boolean,
-) {
-  const disclosure = {
-    ...policy.disclosure(report),
-    sentData: PUBLIC_CHAT_SENT_DATA,
-    localRetention: CHAT_LOCAL_RETENTION,
-  };
-  const policyVersion = hashValue([
-    'public-chat-disclosure-v1',
-    chatPolicy(policy),
-    canonicalDisclosure(disclosure),
-    ...(github ? [GITHUB_FULL_CHAT_INSTRUCTION] : []),
-  ]);
-
-  return { policyVersion, disclosure };
-}
-
-// Only an exact match to the currently published terms can identify a saved grant.
-export function chatConsentSource(policy: ProviderRuntimeSnapshot | null, version: string) {
-  if (!policy?.chatEnabled) {
-    return;
-  }
-
-  if (
-    policy.provider === 'ModuleAPI' &&
-    publicChatTerms(policy, { scope: GITHUB_SCAN_SCOPE }, true).policyVersion === version
-  ) {
-    return 'github';
-  }
-
-  if (
-    publicChatTerms(policy, { profile: PUBLIC_IMAGE_PROFILE }, false).policyVersion === version ||
-    publicChatTerms(policy, {}, false).policyVersion === version
-  ) {
-    return 'docker';
-  }
-}
-class ChatConsentRequired extends ForbiddenException {
-  constructor() {
-    super({ errorCode: 'LLM_CONSENT_REQUIRED' });
-  }
-}
 const stopped = (signal: AbortSignal): never => {
   const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
   stoppedDiagnostic(signal, error);
   throw error;
 };
-// Honest upper bound for ONE request of this chat policy: maximum accepted input
-// and output token ceilings priced with the provider's configured rates (rounded up).
-// It never reads balances, account budgets or lifetimes, and never calls a provider.
-function chatCostCeilingMicros(policy: ProviderRuntimeSnapshot): number | null {
-  if (policy.provider === 'OpenRouter') {
-    return 0;
-  }
-
-  try {
-    const summary = policy.summaryPolicy;
-
-    if (!('policy' in summary)) {
-      return null;
-    }
-
-    const providerPolicy = summary.policy;
-    let cost: number;
-
-    if (summary.provider === 'ModuleAPI') {
-      cost = estimateModuleApiCost(
-        providerPolicy.inputTokens,
-        providerPolicy.outputTokens,
-        providerPolicy as ModuleApiPolicy,
-      );
-    } else if (summary.provider === 'OpenAI') {
-      cost = estimateOpenAiCost(
-        providerPolicy.inputTokens,
-        providerPolicy.outputTokens,
-        providerPolicy as OpenAiPolicy,
-      );
-    } else {
-      return null;
-    }
-
-    if (providerPolicy.requestBudgetMicros !== null && cost > providerPolicy.requestBudgetMicros) {
-      return providerPolicy.requestBudgetMicros;
-    }
-
-    return cost;
-  } catch {
-    return null;
-  }
-}
-
-// A failed delivery is publishable only for the exact transition from the admitted revision.
-function verifiedFailedHead(
-  failed: HistoryHead,
-  attempt: AdmittedAttempt,
-  id: string,
-  expected: { mutationId: string },
-  inputHash: string,
-): HistoryHead {
-  const turn = failed.turns.find((t) => t.id === id);
-
-  if (
-    failed.epoch !== attempt.epoch ||
-    failed.revision !== attempt.revision + 1 ||
-    failed.pending ||
-    !turn ||
-    turn.state !== 'failed' ||
-    turn.reply ||
-    turn.mutationId !== expected.mutationId ||
-    turn.inputHash !== inputHash ||
-    turn.requestHash !== attempt.requestHash
-  ) {
-    return historyConflict();
-  }
-
-  return failed;
-}
 
 export class HistoryService {
   readonly cache = new PreparedContextCache();
@@ -222,9 +104,6 @@ export class HistoryService {
       throw new ServiceUnavailableException({ errorCode: 'LLM_HISTORY_UNAVAILABLE' });
     }
   }
-  private historyNamespace() {
-    return this.namespace;
-  }
   private readReport(identity: Identity, scanId: string, busyMs = HISTORY.busyMs): ReportContext {
     return this.namespace === SOURCE_HISTORY_NAMESPACE
       ? this.reports.readGitHubSummary(identity, scanId, GITHUB_FULL_SUMMARY_SELECTOR)
@@ -236,20 +115,6 @@ export class HistoryService {
   }
   private get requiresSavedConsent() {
     return this.localOrigin === 'http://127.0.0.1:8081';
-  }
-  private chatTerms(policy: ProviderRuntimeSnapshot, report: ReportContext) {
-    if (this.requiresSavedConsent) {
-      return publicChatTerms(policy, report, this.namespace === SOURCE_HISTORY_NAMESPACE);
-    }
-
-    return {
-      policyVersion: chatPolicy(policy),
-      disclosure: {
-        ...policy.disclosure(report),
-        sentData: CHAT_SENT_DATA,
-        localRetention: CHAT_LOCAL_RETENTION,
-      },
-    };
   }
   private requireSavedConsent(access: Access, consent: PublicChatConsent) {
     const saved = this.auth.getChatConsent(access.session);
@@ -337,7 +202,9 @@ export class HistoryService {
 
     if (
       publicPolicyVersion !== undefined &&
-      (!freshPolicy?.chatEnabled || this.chatTerms(freshPolicy, fresh).policyVersion !== publicPolicyVersion)
+      (!freshPolicy?.chatEnabled ||
+        chatTerms(freshPolicy, fresh, this.requiresSavedConsent, this.namespace).policyVersion !==
+          publicPolicyVersion)
     ) {
       throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
     }
@@ -394,7 +261,7 @@ export class HistoryService {
             head.epoch,
             head.revision,
             action,
-            this.historyNamespace(),
+            this.namespace,
           );
         }),
     };
@@ -403,9 +270,7 @@ export class HistoryService {
   // still recover before admission; guardPending independently rejects expiry.
   private readView(access: Access, scanId: string) {
     const report = this.readReport(access.identity, scanId, HISTORY.busyMs);
-    const head = this.runtime
-      .readStore()
-      .readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+    const head = this.runtime.readStore().readSnapshot(access.identity.subject, scanId, this.namespace);
 
     return { report, head };
   }
@@ -424,46 +289,18 @@ export class HistoryService {
     return this.guard(access, () => {
       const { report, head } = this.readView(access, scanId);
       const policy = resolveProviderRuntime(this.providerRuntime);
-      const terms =
-        policy?.chatEnabled &&
-        (this.namespace !== SOURCE_HISTORY_NAMESPACE || policy.provider === 'ModuleAPI')
-          ? this.chatTerms(policy, report)
-          : null;
-      const costCeiling =
-        terms && policy && policy.provider !== 'OpenRouter' ? chatCostCeilingMicros(policy) : undefined;
-
-      return this.result(
-        access,
+      const { value, publicPolicyVersion } = chatContext(
         report,
         head,
-        {
-          ...reportBinding(report),
-          epoch: head.epoch,
-          revision: head.revision,
-          enabled: !!terms,
-          policyVersion: terms?.policyVersion ?? null,
-          ...(this.requiresSavedConsent ? { requiresSavedConsent: true } : {}),
-          disclosure: terms?.disclosure ?? null,
-          ...(costCeiling === undefined ? {} : { requestCostCeilingMicros: costCeiling }),
-          limits: { questionBytes: HISTORY.questionBytes, bodyBytes: HISTORY.bodyBytes },
-          deliveryMode: 'completed-response',
-          pending: !!head.pending,
-          ...(report.profile
-            ? {
-                findingCount: report.findingCount,
-                findingCounts: report.findingCounts,
-                identifierCounts: report.identifierCounts,
-                coverage: report.coverage,
-              }
-            : {}),
-        },
         policy,
-        undefined,
-        {
-          kind: 'context',
-          publicPolicyVersion: this.requiresSavedConsent ? terms?.policyVersion : undefined,
-        },
+        this.requiresSavedConsent,
+        this.namespace,
       );
+
+      return this.result(access, report, head, value, policy, undefined, {
+        kind: 'context',
+        publicPolicyVersion,
+      });
     });
   }
   usage(request: BrowserRequest, scanId: string): HistoryResult {
@@ -471,66 +308,26 @@ export class HistoryService {
 
     return this.guard(access, () => {
       const { report, head } = this.readView(access, scanId);
-      let usage: unknown;
+      let usage;
       try {
         const snapshot = this.quotas.ledger().snapshot(access.identity.subject, scanId);
         const policy = resolveProviderRuntime(this.providerRuntime);
-        usage = {
-          available: true,
-          ...snapshot,
-          ...(policy && policy.provider !== 'OpenRouter'
-            ? { monetaryLimit: snapshot.monetaryLimit ?? 'capped' }
-            : {}),
-        };
+        usage = availableUsage(snapshot, policy);
       } catch {
         usage = { available: false, admission: { status: 'unavailable' } };
       }
 
-      return this.result(access, report, head, {
-        ...reportBinding(report),
-        ...(usage as Record<string, unknown>),
-      });
+      return this.result(access, report, head, { ...reportBinding(report), ...usage });
     });
-  }
-  private expected(body: Record<string, unknown>) {
-    if (
-      !isId(body.epoch) ||
-      !isId(body.mutationId) ||
-      !Number.isSafeInteger(body.revision) ||
-      (body.revision as number) < 0 ||
-      typeof body.reportVersion !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(body.reportVersion)
-    ) {
-      return invalidHistoryRequest();
-    }
-
-    return { epoch: body.epoch, revision: body.revision as number, mutationId: body.mutationId };
   }
   decision(request: BrowserRequest, scanId: string, body: unknown): HistoryResult {
     const access = this.access(request, true);
-
-    if (!exact(body, ['epoch', 'revision', 'mutationId', 'reportVersion', 'text', 'findingIds'])) {
-      return invalidHistoryRequest();
-    }
-
-    const expected = this.expected(body),
-      text = cleanText(body.text);
-
-    if (
-      !Array.isArray(body.findingIds) ||
-      body.findingIds.length > HISTORY.citations ||
-      new Set(body.findingIds).size !== body.findingIds.length ||
-      body.findingIds.some((id) => typeof id !== 'string')
-    ) {
-      return invalidHistoryRequest();
-    }
-
-    const findingIds = body.findingIds as string[];
+    const { input, expected, text, findingIds } = decisionRequest(body);
 
     return this.guard(access, () => {
       const report = this.readReport(access.identity, scanId, HISTORY.busyMs);
 
-      if (body.reportVersion !== report.reportVersion) {
+      if (input.reportVersion !== report.reportVersion) {
         throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
       }
 
@@ -543,40 +340,21 @@ export class HistoryService {
             head.epoch === expected.epoch &&
             'text' in entry &&
             entry.text === text &&
-            entry.report.reportVersion === body.reportVersion &&
+            entry.report.reportVersion === input.reportVersion &&
             hashValue(entry.sources.map((s) => s.finding.findingId)) === hashValue(findingIds),
-          this.historyNamespace(),
+          this.namespace,
         );
 
       if (duplicate) {
         return this.result(
           access,
           report,
-          store.readSnapshot(access.identity.subject, scanId, this.historyNamespace()),
+          store.readSnapshot(access.identity.subject, scanId, this.namespace),
           duplicate,
         );
       }
 
-      const sources = findingIds.map((id) => {
-        const finding = report.findings.find((f) => f.findingId === id);
-
-        if (!finding) {
-          return invalidHistoryRequest();
-        }
-
-        const source = { ...reportBinding(report), finding };
-
-        if (bytes(source) > HISTORY.citationBytes) {
-          return invalidHistoryRequest();
-        }
-
-        return source;
-      });
-
-      if (!chatSourcesWithinBudget(sources)) {
-        return invalidHistoryRequest();
-      }
-
+      const sources = decisionSources(report, findingIds);
       const head = store.decision(
         access.identity.subject,
         scanId,
@@ -590,55 +368,17 @@ export class HistoryService {
           report: reportBinding(report),
           sources,
         },
-        this.historyNamespace(),
+        this.namespace,
       );
 
       return this.result(access, report, head, historyProjection(head, reportBinding(report)));
     });
   }
-  async generate(
-    request: BrowserRequest,
-    scanId: string,
-    body: unknown,
-    signal: AbortSignal,
-    representation: 'json' | 'ndjson' = 'json',
-  ): Promise<HistoryResult> {
-    const access = this.access(request, true);
-
-    if (!exact(body, ['epoch', 'revision', 'mutationId', 'reportVersion', 'question', 'consent'])) {
-      return invalidHistoryRequest();
-    }
-
-    const expected = this.expected(body),
-      question = cleanQuestion(body.question);
-
-    if (
-      !exact(
-        body.consent,
-        this.requiresSavedConsent
-          ? ['accepted', 'policyVersion', 'grantRevision']
-          : ['accepted', 'policyVersion'],
-      ) ||
-      body.consent.accepted !== true
-    ) {
-      throw new ChatConsentRequired();
-    }
-
-    let grantRevision: string | undefined;
-
-    if (this.requiresSavedConsent) {
-      const revision = body.consent.grantRevision;
-
-      if (typeof revision !== 'string' || revision.length !== 32 || /[^a-f0-9]/.test(revision)) {
-        throw new ChatConsentRequired();
-      }
-
-      grantRevision = revision;
-    }
-
+  private admitChat(access: Access, scanId: string, body: unknown, signal: AbortSignal) {
+    const { input, expected, question, grantRevision } = chatRequest(body, this.requiresSavedConsent);
     const report = this.guard(access, () => this.readReport(access.identity, scanId, HISTORY.busyMs));
 
-    if (body.reportVersion !== report.reportVersion) {
+    if (input.reportVersion !== report.reportVersion) {
       throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
     }
 
@@ -655,10 +395,10 @@ export class HistoryService {
     }
 
     const policyVersion = this.requiresSavedConsent
-      ? this.chatTerms(policy, report).policyVersion
-      : chatPolicy(policy);
+      ? chatTerms(policy, report, true, this.namespace).policyVersion
+      : policy.chatVersion;
 
-    if (body.consent.policyVersion !== policyVersion) {
+    if (input.consent.policyVersion !== policyVersion) {
       throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
     }
 
@@ -670,7 +410,8 @@ export class HistoryService {
       policyVersion,
       consent?.grantRevision,
     );
-    const admission = this.guard(access, () => {
+
+    return this.guard(access, () => {
       // Exact public replays acknowledge prior work without recovering, writing or sending.
       const lookup = this.requiresSavedConsent ? this.runtime.readStore() : this.runtime.store();
       const duplicate = lookup.duplicate(
@@ -682,7 +423,7 @@ export class HistoryService {
           'question' in entry &&
           entry.inputHash === inputHash &&
           entry.consentPolicyVersion === policyVersion,
-        this.historyNamespace(),
+        this.namespace,
       );
 
       if (duplicate) {
@@ -691,7 +432,7 @@ export class HistoryService {
             ...this.result(
               access,
               report,
-              lookup.readSnapshot(access.identity.subject, scanId, this.historyNamespace()),
+              lookup.readSnapshot(access.identity.subject, scanId, this.namespace),
               duplicate,
               policy,
               signal,
@@ -712,20 +453,137 @@ export class HistoryService {
 
       this.currentChat(access, report, policy, signal, consent);
       const store = this.requiresSavedConsent ? this.runtime.store() : lookup;
-      const head = store.readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+      const head = store.readSnapshot(access.identity.subject, scanId, this.namespace);
 
       if (head.epoch !== expected.epoch || head.revision !== expected.revision || head.pending) {
         return historyConflict();
       }
 
-      return { store, head };
+      return { store, head, report, policy, policyVersion, consent, expected, question, inputHash };
     });
+  }
+  private prepareChat(chat: ChatGeneration, ledger: QuotaLedger) {
+    const { access, scanId, store, report, head, question, policy, consent, signal } = chat;
+    const selected = selectPreparedHistory(
+      report,
+      head,
+      question,
+      policy.findings,
+      ledger.policy.requestInput,
+      policy.prepareChat,
+      policy.provider !== 'OpenRouter' ? 3 : HISTORY.citations,
+    );
+    const key = chatContextKey(
+      access.identity.subject,
+      access.session,
+      store.incarnation,
+      chat,
+      selected.context.omission,
+    );
+    const context = this.guard(access, () => {
+      this.currentChat(access, report, policy, signal, consent);
+      const fresh = store.readSnapshot(access.identity.subject, scanId, this.namespace);
+
+      if (fresh.epoch !== head.epoch || fresh.revision !== head.revision) {
+        return historyConflict();
+      }
+
+      return this.cache.get(key, selected.context);
+    });
+    // The cache verifies the context; dispatch the exact winning prepared object.
+    const prepared = selected.prepared;
+
+    if (prepared.reserve.input > ledger.policy.requestInput) {
+      throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' });
+    }
+
+    prepared.checkAdapter?.();
+
+    return { context, prepared };
+  }
+  private beginChat(chat: ChatGeneration, id: string, prepared: PreparedOperation<ChatReply>) {
+    const { access, scanId, store, expected, report, policy, signal, consent, policyVersion } = chat;
+
+    return this.guard(access, () => {
+      this.currentChat(access, report, policy, signal, consent);
+
+      return store.begin(
+        access.identity.subject,
+        scanId,
+        expected.epoch,
+        expected.revision,
+        {
+          id,
+          mutationId: expected.mutationId,
+          state: 'pending',
+          question: chat.question,
+          report: reportBinding(report),
+          createdAt: Date.now(),
+          inputHash: chat.inputHash,
+          consentPolicyVersion: policyVersion,
+          requestHash: prepared.hash,
+        },
+        {
+          id,
+          sessionId: access.session.sessionId,
+          generation: access.session.generation,
+          accessIncarnation: access.session.accessIncarnation,
+          policyVersion,
+          deadline: Date.now() + Math.max(40_000, policy.timeoutMs + 10_000),
+          requestHash: prepared.hash,
+        },
+        this.namespace,
+      );
+    });
+  }
+  private failPendingChat(chat: ChatGeneration, id: string, attempt: AdmittedAttempt) {
+    const { access, scanId, store, report, policy, signal, consent, policyVersion } = chat;
+
+    return this.guard(access, () => {
+      this.currentChat(access, report, policy, signal, consent);
+
+      return store.guardPending(
+        access.identity.subject,
+        scanId,
+        attempt.epoch,
+        attempt.revision,
+        id,
+        (current) => {
+          requirePendingBinding(
+            current,
+            access.session,
+            attempt.requestHash,
+            attempt.reservation,
+            policyVersion,
+          );
+
+          if (!store.fail(access.identity.subject, scanId, attempt.epoch, id, 'failed', this.namespace)) {
+            return historyConflict();
+          }
+
+          const failed = store.readSnapshot(access.identity.subject, scanId, this.namespace);
+
+          return verifiedFailedHead(failed, attempt, id, chat.expected, chat.inputHash);
+        },
+        this.namespace,
+      );
+    });
+  }
+  async generate(
+    request: BrowserRequest,
+    scanId: string,
+    body: unknown,
+    signal: AbortSignal,
+    representation: 'json' | 'ndjson' = 'json',
+  ): Promise<HistoryResult> {
+    const access = this.access(request, true);
+    const admission = this.admitChat(access, scanId, body, signal);
 
     if (admission.replay) {
       return admission.replay;
     }
 
-    const { store, head } = admission;
+    const { store, report, policy, policyVersion, consent, expected } = admission;
     const releaseCapacity = this.acquire(access.identity.subject);
     let transferred = false,
       released = false;
@@ -744,7 +602,8 @@ export class HistoryService {
     }
 
     const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
-    let ledger: QuotaLedger | undefined, reservation: string | undefined, turnId: string | undefined;
+    const chat = { ...admission, access, scanId, signal: controller.signal };
+    let turnId: string | undefined;
     let observation: ChatReceipt | undefined;
     let runtimeAttempt: RuntimeAttempt<ChatReply> | undefined;
     let dispatched = false,
@@ -756,86 +615,12 @@ export class HistoryService {
         throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
       }
 
-      ledger = this.quotas.ledger();
-      const selected = selectPreparedHistory(
-        report,
-        head,
-        question,
-        policy.findings,
-        ledger.policy.requestInput,
-        policy.prepareChat,
-        policy.provider !== 'OpenRouter' ? 3 : HISTORY.citations,
-      );
-      const key = hashValue([
-        access.identity.subject,
-        access.session,
-        store.incarnation,
-        reportBinding(report),
-        head.epoch,
-        head.revision,
-        hashValue([head.turns, head.decisions]),
-        policy.provider,
-        policy.providerPolicyVersion,
-        policy.version,
-        policyVersion,
-        HISTORY.version,
-        question,
-        selected.context.omission.selectedFindingIds,
-      ]);
-      const context = this.guard(access, () => {
-        this.currentChat(access, report, policy, controller.signal, consent);
-        const fresh = store.readSnapshot(access.identity.subject, scanId, this.historyNamespace());
-
-        if (fresh.epoch !== head.epoch || fresh.revision !== head.revision) {
-          return historyConflict();
-        }
-
-        return this.cache.get(key, selected.context);
-      });
-      // Cache verifies identical authoritative context; dispatch the exact winning
-      // prepared object, never serialize the cache into a second request.
-      const prepared = selected.prepared;
-
-      if (prepared.reserve.input > ledger.policy.requestInput) {
-        throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' });
-      }
-
-      prepared.checkAdapter?.();
+      const boundLedger = this.quotas.ledger();
+      const { context, prepared } = this.prepareChat(chat, boundLedger);
       turnId = randomUUID();
       const id = turnId;
-      const pending = this.guard(access, () => {
-        this.currentChat(access, report, policy, controller.signal, consent);
-
-        return store.begin(
-          access.identity.subject,
-          scanId,
-          expected.epoch,
-          expected.revision,
-          {
-            id,
-            mutationId: expected.mutationId,
-            state: 'pending',
-            question,
-            report: reportBinding(report),
-            createdAt: Date.now(),
-            inputHash,
-            consentPolicyVersion: policyVersion,
-            requestHash: prepared.hash,
-          },
-          {
-            id,
-            sessionId: access.session.sessionId,
-            generation: access.session.generation,
-            accessIncarnation: access.session.accessIncarnation,
-            policyVersion,
-            deadline: Date.now() + Math.max(40_000, policy.timeoutMs + 10_000),
-            requestHash: prepared.hash,
-          },
-          this.historyNamespace(),
-        );
-      });
-      const boundLedger = ledger;
-      reservation = this.guard(
+      const pending = this.beginChat(chat, id, prepared);
+      const boundReservation = this.guard(
         access,
         () => {
           this.currentChat(access, report, policy, controller.signal, consent);
@@ -857,7 +642,7 @@ export class HistoryService {
 
                 return runtimeAttempt.id;
               }),
-            this.historyNamespace(),
+            this.namespace,
           );
           store.associate(
             access.identity.subject,
@@ -866,14 +651,13 @@ export class HistoryService {
             pending.revision,
             id,
             reservation,
-            this.historyNamespace(),
+            this.namespace,
           );
 
           return reservation;
         },
-        ledger.policy.busyMs,
+        boundLedger.policy.busyMs,
       );
-      const boundReservation = reservation;
       admitted = {
         epoch: pending.epoch,
         revision: pending.revision,
@@ -908,25 +692,19 @@ export class HistoryService {
                 pending.revision,
                 id,
                 (current) => {
-                  const p = current.pending!;
-
-                  if (
-                    p.sessionId !== access.session.sessionId ||
-                    p.generation !== access.session.generation ||
-                    p.accessIncarnation !== access.session.accessIncarnation ||
-                    p.requestHash !== prepared.hash ||
-                    p.reservation !== boundReservation ||
-                    p.policyVersion !== policyVersion
-                  ) {
-                    return historyConflict();
-                  }
-
+                  requirePendingBinding(
+                    current,
+                    access.session,
+                    prepared.hash,
+                    boundReservation,
+                    policyVersion,
+                  );
                   boundLedger.withBusyTimeout(
                     Math.min(HISTORY.busyMs, boundLedger.policy.busyMs),
                     dispatchAndSend,
                   );
                 },
-                this.historyNamespace(),
+                this.namespace,
               );
             },
             boundLedger.policy.busyMs,
@@ -957,7 +735,7 @@ export class HistoryService {
             pending.revision,
             id,
             reply,
-            this.historyNamespace(),
+            this.namespace,
             observation!,
           );
         },
@@ -976,15 +754,7 @@ export class HistoryService {
           deliveryMode: 'completed-response',
           reply,
           usage,
-          ...(report.profile
-            ? {
-                findingCount: report.findingCount,
-                findingCounts: report.findingCounts,
-                identifierCounts: report.identifierCounts,
-                coverage: report.coverage,
-                contextSelection: context.omission,
-              }
-            : {}),
+          ...(report.profile ? { ...profileCounts(report), contextSelection: context.omission } : {}),
         },
         policy,
         signal,
@@ -1025,51 +795,8 @@ export class HistoryService {
         !controller.signal.aborted
       ) {
         try {
-          const id = turnId,
-            attempt = admitted;
-          const failed = this.guard(access, () => {
-            this.currentChat(access, report, policy, controller.signal, consent);
-
-            return store.guardPending(
-              access.identity.subject,
-              scanId,
-              attempt.epoch,
-              attempt.revision,
-              id,
-              (current) => {
-                const p = current.pending!;
-
-                if (
-                  p.sessionId !== access.session.sessionId ||
-                  p.generation !== access.session.generation ||
-                  p.accessIncarnation !== access.session.accessIncarnation ||
-                  p.requestHash !== attempt.requestHash ||
-                  p.reservation !== attempt.reservation ||
-                  p.policyVersion !== policyVersion
-                ) {
-                  return historyConflict();
-                }
-
-                if (
-                  !store.fail(
-                    access.identity.subject,
-                    scanId,
-                    attempt.epoch,
-                    id,
-                    'failed',
-                    this.historyNamespace(),
-                  )
-                ) {
-                  return historyConflict();
-                }
-
-                const failed = store.readSnapshot(access.identity.subject, scanId, this.historyNamespace());
-
-                return verifiedFailedHead(failed, attempt, id, expected, inputHash);
-              },
-              this.historyNamespace(),
-            );
-          });
+          const id = turnId;
+          const failed = this.failPendingChat(chat, id, admitted);
           const failure = providerFailureFromException(error);
           const binding = {
             ...reportBinding(report),
@@ -1117,7 +844,7 @@ export class HistoryService {
             expected.epoch,
             turnId,
             controller.signal.aborted ? 'cancelled' : 'failed',
-            this.historyNamespace(),
+            this.namespace,
           );
         } catch {
           /* Saved state unavailable, never fake success. */

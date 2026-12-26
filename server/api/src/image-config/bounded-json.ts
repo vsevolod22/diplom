@@ -78,108 +78,67 @@ export function parseBoundedJson(bytes: Uint8Array): Json {
 
     return invalid();
   };
-  const value = (depth: number): Json => {
-    if (depth > POLICY.depth || ++nodes > POLICY.nodes) {
-      limit();
+  function collection(depth: number, opening: '{' | '['): JsonObject | Json[] {
+    cursor++;
+    const closing = opening === '{' ? '}' : ']';
+    const result: JsonObject | Json[] = opening === '{' ? Object.create(null) : [];
+    let members = 0;
+    whitespace();
+
+    if (text[cursor] === closing) {
+      cursor++;
+
+      return result;
+    }
+
+    while (true) {
+      if (++members > POLICY.collection) {
+        limit();
+      }
+
+      if (Array.isArray(result)) {
+        result.push(value(depth + 1));
+      } else {
+        const key = memberKey(result);
+        result[key] = value(depth + 1);
+      }
+
+      whitespace();
+      const separator = text[cursor++];
+
+      if (separator === closing) {
+        return result;
+      }
+
+      if (separator !== ',') {
+        return invalid();
+      }
+    }
+  }
+
+  function memberKey(object: JsonObject): string {
+    whitespace();
+
+    if (text[cursor] !== '"') {
+      return invalid();
+    }
+
+    const key = string(POLICY.keyBytes);
+
+    if (has(object, key)) {
+      return invalid();
     }
 
     whitespace();
-    const character = text[cursor];
 
-    if (character === '"') {
-      return string(POLICY.stringBytes);
+    if (text[cursor++] !== ':') {
+      return invalid();
     }
 
-    if (character === '{') {
-      cursor++;
-      const object: JsonObject = Object.create(null);
-      let members = 0;
-      whitespace();
+    return key;
+  }
 
-      if (text[cursor] === '}') {
-        cursor++;
-
-        return object;
-      }
-
-      while (true) {
-        if (++members > POLICY.collection) {
-          limit();
-        }
-
-        whitespace();
-
-        if (text[cursor] !== '"') {
-          return invalid();
-        }
-
-        const key = string(POLICY.keyBytes);
-
-        if (has(object, key)) {
-          return invalid();
-        }
-
-        whitespace();
-
-        if (text[cursor++] !== ':') {
-          return invalid();
-        }
-
-        object[key] = value(depth + 1);
-        whitespace();
-        const separator = text[cursor++];
-
-        if (separator === '}') {
-          return object;
-        }
-
-        if (separator !== ',') {
-          return invalid();
-        }
-      }
-    }
-
-    if (character === '[') {
-      cursor++;
-      const array: Json[] = [];
-      whitespace();
-
-      if (text[cursor] === ']') {
-        cursor++;
-
-        return array;
-      }
-
-      while (true) {
-        if (array.length >= POLICY.collection) {
-          limit();
-        }
-
-        array.push(value(depth + 1));
-        whitespace();
-        const separator = text[cursor++];
-
-        if (separator === ']') {
-          return array;
-        }
-
-        if (separator !== ',') {
-          return invalid();
-        }
-      }
-    }
-
-    for (const [token, literal] of [
-      ['true', true],
-      ['false', false],
-      ['null', null],
-    ] as const) {
-      if (text.startsWith(token, cursor)) {
-        cursor += token.length;
-
-        return literal;
-      }
-    }
+  function readNumber(): number {
     // Scan rather than slicing the remaining document for every number.
     const start = cursor;
 
@@ -235,7 +194,39 @@ export function parseBoundedJson(bytes: Uint8Array): Json {
     }
 
     return number;
-  };
+  }
+
+  function value(depth: number): Json {
+    if (depth > POLICY.depth || ++nodes > POLICY.nodes) {
+      limit();
+    }
+
+    whitespace();
+    const character = text[cursor];
+
+    if (character === '"') {
+      return string(POLICY.stringBytes);
+    }
+
+    if (character === '{' || character === '[') {
+      return collection(depth, character);
+    }
+
+    for (const [token, literal] of [
+      ['true', true],
+      ['false', false],
+      ['null', null],
+    ] as const) {
+      if (text.startsWith(token, cursor)) {
+        cursor += token.length;
+
+        return literal;
+      }
+    }
+
+    return readNumber();
+  }
+
   const result = value(1);
   whitespace();
 

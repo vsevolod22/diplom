@@ -161,6 +161,12 @@ function matchesSourceToken(
   return installed || fixed || token === row.packageName || token === advisoryId || token === row.ruleId;
 }
 
+function hasFixedVersion(row: SafeFinding, version: string): boolean {
+  return (
+    row.fixedVersion === version || (Array.isArray(row.fixedVersions) && row.fixedVersions.includes(version))
+  );
+}
+
 // Some answers give the identifiers (or fixes) as a second list. Pair them
 // in prose order, never in the provider's arbitrary citation order. Return the
 // original sentence on a mismatch so that its unverified numbers remain visible.
@@ -195,14 +201,38 @@ function bindParallelLists(sentence: string, findings: readonly SafeFinding[]) {
           row.packageName === name &&
           (!critical || row.severity === 'CRITICAL') &&
           (fixes
-            ? row.advisoryId === ids[i] &&
-              (row.fixedVersion === values[i] ||
-                (Array.isArray(row.fixedVersions) && row.fixedVersions.includes(values[i])))
+            ? row.advisoryId === ids[i] && hasFixedVersion(row, values[i])
             : row.advisoryId === values[i]),
       ),
     );
 
   return valid ? claims + suffix[1] : null;
+}
+
+// "Обновить A, B и C с X до Y" attributes both releases to every
+// package. Bind the pair together, not just to the last name in the list.
+function hasUnverifiedGroupUpgrade(sentence: string, subjects: ReadonlyMap<string, SafeFinding[]>): boolean {
+  const names = [...subjects.keys()];
+  const list = `${names.slice(0, -1).join(', ')} и ${names.at(-1)}`;
+
+  if (names.length <= 1 || !sentence.includes(list)) {
+    return false;
+  }
+
+  const upgrade =
+    /^(?: с (?:версии )?([\w.+~-]+))? до (?:версии )?([\w.+~-]+)(?<!\.)(?=$|[,;!\s]|\.(?:\s|$))/u.exec(
+      sentence.slice(sentence.indexOf(list) + list.length),
+    );
+
+  if (!upgrade) {
+    return false;
+  }
+
+  return ![...subjects.values()].every((group) =>
+    group.some(
+      (row) => (!upgrade[1] || row.installedVersion === upgrade[1]) && hasFixedVersion(row, upgrade[2]),
+    ),
+  );
 }
 
 export function withoutSourceIdentities(
@@ -262,12 +292,7 @@ export function withoutSourceIdentities(
       if (pair) {
         const [, first, second, left, right] = pair;
         const fixed = (name: string, version: string) =>
-          findings.some(
-            (row) =>
-              row.packageName === name &&
-              (row.fixedVersion === version ||
-                (Array.isArray(row.fixedVersions) && row.fixedVersions.includes(version))),
-          );
+          findings.some((row) => row.packageName === name && hasFixedVersion(row, version));
 
         if (!fixed(first, left) || !fixed(second, right)) {
           return sentence;
@@ -294,30 +319,9 @@ export function withoutSourceIdentities(
         }
       }
       const carry = chunks[index - 1]?.endsWith(';') && /^\s*исправлен/iu.test(sentence);
-      // "Обновить A, B и C с X до Y" attributes both releases to every
-      // package. Bind the pair together, not just to the last name in the list.
-      const names = [...subjects.keys()];
-      const list = `${names.slice(0, -1).join(', ')} и ${names.at(-1)}`;
 
-      if (names.length > 1 && sentence.includes(list)) {
-        const upgrade =
-          /^(?: с (?:версии )?([\w.+~-]+))? до (?:версии )?([\w.+~-]+)(?<!\.)(?=$|[,;!\s]|\.(?:\s|$))/u.exec(
-            sentence.slice(sentence.indexOf(list) + list.length),
-          );
-
-        if (
-          upgrade &&
-          ![...subjects.values()].every((group) =>
-            group.some(
-              (row) =>
-                (!upgrade[1] || row.installedVersion === upgrade[1]) &&
-                (row.fixedVersion === upgrade[2] ||
-                  (Array.isArray(row.fixedVersions) && row.fixedVersions.includes(upgrade[2]))),
-            ),
-          )
-        ) {
-          return sentence;
-        }
+      if (hasUnverifiedGroupUpgrade(sentence, subjects)) {
+        return sentence;
       }
 
       let rows = subjects.values().next().value ?? (carry ? prevCandidates : findings);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -7,6 +7,12 @@ import { requestBrowserSessionCheck } from '@/shared/api/auth/readBrowserSession
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { uploadArchive, type ArchiveInput } from './uploadArchive';
+
+function abortActive(active: RefObject<XMLHttpRequest | null>) {
+  const request = active.current;
+  active.current = null;
+  request?.abort();
+}
 
 export function useArchiveUpload([, generation, subject]: LiveContext['scope']) {
   const client = useQueryClient();
@@ -20,9 +26,7 @@ export function useArchiveUpload([, generation, subject]: LiveContext['scope']) 
 
   useLayoutEffect(
     () => () => {
-      const request = active.current;
-      active.current = null;
-      request?.abort();
+      abortActive(active);
 
       if (cancelToast.current !== undefined) {
         toast.dismiss(cancelToast.current);
@@ -38,9 +42,7 @@ export function useArchiveUpload([, generation, subject]: LiveContext['scope']) 
   }
 
   function cancel() {
-    const request = active.current;
-    active.current = null;
-    request?.abort();
+    abortActive(active);
     setProgress(null);
 
     if (progress === 100) {

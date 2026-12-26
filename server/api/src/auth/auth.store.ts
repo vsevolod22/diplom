@@ -73,32 +73,23 @@ const canonicalPath = (path: string): string => {
   }
 };
 
-@Injectable()
-export class AuthStore implements OnModuleDestroy {
-  chatConsentSource?: (version: string) => 'github' | 'docker' | undefined;
-  private readonly db?: Database.Database;
-  private readonly snapshots = new WeakMap<SessionSnapshot, string>();
-  private readonly accessFingerprint = browserAccessFingerprint();
-  private readonly authentications = new WeakMap<User, { subject: string; generation: number }>();
-  private passwordWork = 0;
+function configuredAuthPath(): string | undefined {
+  const path = process.env.AUTH_DB_PATH;
 
-  constructor() {
-    const path = process.env.AUTH_DB_PATH;
+  if (
+    !path ||
+    path === ':memory:' ||
+    path.startsWith('file:') ||
+    (process.env.SCAN_LEDGER_PATH && canonicalPath(path) === canonicalPath(process.env.SCAN_LEDGER_PATH))
+  ) {
+    return undefined;
+  }
 
-    if (
-      !path ||
-      path === ':memory:' ||
-      path.startsWith('file:') ||
-      (process.env.SCAN_LEDGER_PATH && canonicalPath(path) === canonicalPath(process.env.SCAN_LEDGER_PATH))
-    ) {
-      return;
-    }
+  return path;
+}
 
-    try {
-      this.db = new Database(path);
-      this.db.pragma('journal_mode = WAL');
-      this.db.pragma('foreign_keys = ON');
-      this.db.exec(`
+// Keep the two batches separate: the original tables precede the account migration transaction.
+const AUTH_SCHEMA = `
         CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash BLOB NOT NULL
         );
@@ -110,10 +101,10 @@ export class AuthStore implements OnModuleDestroy {
         CREATE TABLE IF NOT EXISTS auth_attempts (
           bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
         );
-      `);
-      this.db
-        .transaction(() => {
-          this.db!.exec(`CREATE TABLE IF NOT EXISTS trusted_sessions (
+      `;
+
+// Historical schema fixtures extract the preferences and consent DDL verbatim from this file.
+const ACCOUNT_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS trusted_sessions (
           token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
           session_id TEXT NOT NULL UNIQUE, generation INTEGER NOT NULL CHECK(generation>0)
         );
@@ -141,19 +132,68 @@ export class AuthStore implements OnModuleDestroy {
           policy_version TEXT CHECK(policy_version IS NULL OR (length(policy_version) = 64 AND policy_version NOT GLOB '*[^0-9a-f]*')),
           revision TEXT NOT NULL CHECK(length(revision) = 32 AND revision NOT GLOB '*[^0-9a-f]*')
         );
-        `);
-          const previous = this.db!.prepare('SELECT fingerprint FROM browser_access WHERE id=1').get() as
-            | { fingerprint: string }
-            | undefined;
+        `;
 
-          if (previous?.fingerprint !== this.accessFingerprint) {
-            this.db!.prepare(
-              `INSERT INTO browser_access VALUES(1,?,?)
+type ReportPreferencesRow = {
+  language: ReportPreferences['language'];
+  auto_summary: 0 | 1;
+  revision: SavedReportPreferences['revision'];
+};
+type ConsentRow = { policy_version: string | null; revision: string };
+
+function reportPreferencesFromRow(subject: string, row: ReportPreferencesRow | undefined): ReportPreferences {
+  if (!row) {
+    return { subject, language: 'original', autoSummary: false, revision: null };
+  }
+
+  return { subject, language: row.language, autoSummary: row.auto_summary === 1, revision: row.revision };
+}
+
+function checkedSettingSubject(snapshot: SessionSnapshot, input: { subject: string }): string {
+  const { subject } = snapshot;
+
+  if (input.subject !== subject) {
+    throw new ForbiddenException({ errorCode: 'SUBJECT_MISMATCH' });
+  }
+
+  return subject;
+}
+
+@Injectable()
+export class AuthStore implements OnModuleDestroy {
+  chatConsentSource?: (version: string) => 'github' | 'docker' | undefined;
+  private readonly db?: Database.Database;
+  private readonly snapshots = new WeakMap<SessionSnapshot, string>();
+  private readonly accessFingerprint = browserAccessFingerprint();
+  private readonly authentications = new WeakMap<User, { subject: string; generation: number }>();
+  private passwordWork = 0;
+
+  constructor() {
+    const path = configuredAuthPath();
+
+    if (!path) {
+      return;
+    }
+
+    try {
+      const db = new Database(path);
+      this.db = db;
+      db.pragma('journal_mode = WAL');
+      db.pragma('foreign_keys = ON');
+      db.exec(AUTH_SCHEMA);
+      db.transaction(() => {
+        db.exec(ACCOUNT_STATE_SCHEMA);
+        const previous = db
+          .prepare<[], { fingerprint: string }>('SELECT fingerprint FROM browser_access WHERE id=1')
+          .get();
+
+        if (previous?.fingerprint !== this.accessFingerprint) {
+          db.prepare(
+            `INSERT INTO browser_access VALUES(1,?,?)
           ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,incarnation=excluded.incarnation`,
-            ).run(this.accessFingerprint, randomBytes(16).toString('hex'));
-          }
-        })
-        .immediate();
+          ).run(this.accessFingerprint, randomBytes(16).toString('hex'));
+        }
+      }).immediate();
     } catch {
       this.db?.close();
       // An unavailable configured volume must not fall back to ephemeral credentials.
@@ -437,40 +477,35 @@ export class AuthStore implements OnModuleDestroy {
     }
   }
 
-  getReportPreferences(snapshot: SessionSnapshot): ReportPreferences {
+  private readAccountSetting<Row, Setting>(
+    snapshot: SessionSnapshot,
+    query: string,
+    fromRow: (subject: string, row: Row | undefined) => Setting,
+  ): Setting {
     const { subject } = snapshot;
 
     return this.withSessionFence(
       snapshot,
       () => {
-        const row = this.database()
-          .prepare(
-            'SELECT language, auto_summary, revision FROM account_report_preferences WHERE user_id = ?',
-          )
-          .get(subject) as
-          | {
-              language: ReportPreferences['language'];
-              auto_summary: 0 | 1;
-              revision: SavedReportPreferences['revision'];
-            }
-          | undefined;
+        const row = this.database().prepare<[string], Row>(query).get(subject);
 
-        return row
-          ? { subject, language: row.language, autoSummary: row.auto_summary === 1, revision: row.revision }
-          : { subject, language: 'original', autoSummary: false, revision: null };
+        return fromRow(subject, row);
       },
       'read',
     );
   }
 
+  getReportPreferences(snapshot: SessionSnapshot): ReportPreferences {
+    return this.readAccountSetting(
+      snapshot,
+      'SELECT language, auto_summary, revision FROM account_report_preferences WHERE user_id = ?',
+      reportPreferencesFromRow,
+    );
+  }
+
   putReportPreferences(snapshot: SessionSnapshot, input: SavedReportPreferences): ReportPreferences {
     return this.guardSession(snapshot, () => {
-      const { subject } = snapshot;
-
-      if (input.subject !== subject) {
-        throw new ForbiddenException({ errorCode: 'SUBJECT_MISMATCH' });
-      }
-
+      const subject = checkedSettingSubject(snapshot, input);
       const { language, autoSummary, revision } = input;
       this.database()
         .prepare(
@@ -484,33 +519,23 @@ export class AuthStore implements OnModuleDestroy {
   }
 
   getChatConsent(snapshot: SessionSnapshot): ChatConsent {
-    const { subject } = snapshot;
-
-    return this.withSessionFence(
+    return this.readAccountSetting<ConsentRow, ChatConsent>(
       snapshot,
-      () => {
-        const row = this.database()
-          .prepare('SELECT policy_version, revision FROM account_chat_consent WHERE user_id = ?')
-          .get(subject) as { policy_version: string | null; revision: string } | undefined;
-
-        return { subject, policyVersion: row?.policy_version ?? null, revision: row?.revision ?? null };
-      },
-      'read',
+      'SELECT policy_version, revision FROM account_chat_consent WHERE user_id = ?',
+      (subject, row) => ({
+        subject,
+        policyVersion: row?.policy_version ?? null,
+        revision: row?.revision ?? null,
+      }),
     );
   }
 
   putChatConsent(snapshot: SessionSnapshot, input: ChatConsent): ChatConsent {
     return this.guardSession(snapshot, () => {
-      const { subject } = snapshot;
-
-      if (input.subject !== subject) {
-        throw new ForbiddenException({ errorCode: 'SUBJECT_MISMATCH' });
-      }
-
+      const subject = checkedSettingSubject(snapshot, input);
       const db = this.database();
-      const current = db
-        .prepare('SELECT revision FROM account_chat_consent WHERE user_id = ?')
-        .get(subject) as { revision: string } | undefined;
+      const query = 'SELECT revision FROM account_chat_consent WHERE user_id = ?';
+      const current = db.prepare<[string], Pick<ConsentRow, 'revision'>>(query).get(subject);
 
       if (input.revision !== (current?.revision ?? null)) {
         throw new ConflictException({ errorCode: 'CHAT_CONSENT_CHANGED' });

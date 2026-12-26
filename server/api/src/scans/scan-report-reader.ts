@@ -1,100 +1,34 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import type { ScanLedger } from '../ledger/ledger.js';
-import {
-  findingReviewBasis,
-  isReviewableFinding,
-  reviewTarget,
-  type ReviewPinned,
-} from '../ledger/finding-review.js';
-import { persistedFailureDetail } from '../oci/image-failure.js';
+import { findingReviewBasis, type ReviewPinned } from '../ledger/finding-review.js';
 import type { Identity } from '../security/identity.js';
-import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
-import { dbEvidenceMetadata, type CveDbEvidence } from '../worker/cve-db-evidence.js';
-import { pageVuln, pageSbom, pageSecrets } from './report-page.js';
-import { hasReportView, parseReportQuery, ReportViewError, type ReportKind } from './report-query.js';
+import { hasReportView, parseReportQuery, type ReportKind } from './report-query.js';
+import { assertScanId } from './scan-parameters.js';
+import {
+  archiveSbomPage,
+  archiveSbomReport,
+  archiveSecretPage,
+  archiveSecretReport,
+  archiveVulnPage,
+  archiveVulnReport,
+} from './scan-archive-report.js';
+import { archiveSnapshot, datasetVulnReport, policyMetadata } from './scan-report-metadata.js';
+import {
+  assertPageStart,
+  parseLegacyPage,
+  reportException,
+  requireReport,
+} from './scan-report-pagination.js';
+import { sbomPage, secretPage, vulnerabilityPage } from './scan-report-view.js';
 
-export function archivePolicyMetadata(report: ArchiveScanReport) {
-  const vuln = report.vuln;
+export { archivePolicyMetadata, policyMetadata } from './scan-report-metadata.js';
 
-  if (!vuln || vuln.outcome === 'failed' || !vuln.db || !vuln.dbPolicy) {
-    return {};
-  }
-
-  return policyMetadata({ db: vuln.db, checkedAt: report.checkedAt, dbPolicy: vuln.dbPolicy });
-}
-
-export function policyMetadata(evidence: CveDbEvidence) {
-  const { checkedAt, ...metadata } = dbEvidenceMetadata(evidence);
-
-  return { ...metadata, workerCheckedAt: checkedAt };
-}
-
-type UncheckedArchiveResult<K extends 'sbom' | 'vuln'> = Exclude<
-  ArchiveScanReport[K],
-  undefined | { outcome: 'checked' }
->;
-
-function archiveFailureCode(result: UncheckedArchiveResult<'sbom' | 'vuln'>) {
-  return result.outcome === 'failed'
-    ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
-    : {};
-}
-
-function uncheckedSbomReport(result: UncheckedArchiveResult<'sbom'>) {
-  return {
-    outcome: result.outcome,
-    reason: result.reason,
-    ...persistedFailureDetail(result),
-    ...archiveFailureCode(result),
-    coverage: 'image',
-    components: [],
-  };
-}
-
-function unsupportedVulnMetadata(archive: ArchiveScanReport, result: UncheckedArchiveResult<'vuln'>) {
-  if (result.outcome !== 'unsupported') {
-    return {};
-  }
-
-  return {
-    os: result.os,
-    node: result.node,
-    db: result.db,
-    ...(result.dbPolicy
-      ? {
-          ...archivePolicyMetadata(archive),
-          checkedAt: new Date(archive.checkedAt).toISOString(),
-        }
-      : {}),
-  };
-}
-
-type LegacyReportPage = ReturnType<ScanReportReader['results' | 'sbom' | 'vuln']>;
-
-function parseLegacyPage(scanId: string, cursor: string | undefined, limit: string | undefined) {
-  if (!/^[a-f0-9-]{36}$/.test(scanId)) {
-    throw new NotFoundException();
-  }
-
-  if (
-    (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) ||
-    (limit !== undefined && !/^(?:[1-9]|[1-9]\d|100)$/.test(limit))
-  ) {
-    throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
-  }
-
-  return { start: Number(cursor ?? 0), pageSize: Number(limit ?? 50) };
-}
-
-function archivePageBounds(start: number, pageSize: number, total: number) {
-  if (start > total) {
-    throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
-  }
-
-  const end = Math.min(start + pageSize, total);
-
-  return { end, nextCursor: end < total ? end : null };
-}
+type LegacySecretPage = NonNullable<ReturnType<ScanLedger['findings']>> & {
+  coverage: NonNullable<ReturnType<ScanLedger['result']>> | null;
+};
+type LegacyReportPage = LegacySecretPage | ReturnType<ScanReportReader['sbom' | 'vuln']>;
+// Keep both vulnerability page variants so callers can narrow on analystReviewKeys.
+type ReportViewPage = ReturnType<typeof vulnerabilityPage | typeof sbomPage | typeof secretPage>;
 
 export class ScanReportReader {
   constructor(
@@ -107,8 +41,11 @@ export class ScanReportReader {
     scanId: string,
     kind: ReportKind,
     rawQuery: unknown,
-    readLegacy: (cursor: string | undefined, limit: string | undefined) => LegacyReportPage,
-  ) {
+    readLegacy: (
+      cursor: string | undefined,
+      limit: string | undefined,
+    ) => ReturnType<ScanReportReader['results' | 'sbom' | 'vuln']>,
+  ): LegacyReportPage | ReportViewPage {
     try {
       if (!hasReportView(rawQuery)) {
         parseReportQuery(kind, rawQuery);
@@ -117,20 +54,12 @@ export class ScanReportReader {
         return readLegacy(cursor, limit);
       }
 
-      if (!/^[a-f0-9-]{36}$/.test(scanId)) {
-        throw new NotFoundException();
-      }
-
+      assertScanId(scanId);
       const ledger = this.getLedger();
       // Keep ownership, metadata and all rows in one read snapshot. Hash/sort only
       // after releasing it; a cursor is consistency metadata, never authorization.
       const source = ledger.readReportSnapshot(() => {
-        const scan = ledger.snapshot(scanId, identity.subject);
-
-        if (!scan) {
-          throw new NotFoundException();
-        }
-
+        const scan = requireReport(ledger.snapshot(scanId, identity.subject));
         const reviewPinned =
           kind === 'vuln' && scan.state === 'completed' && this.findingReviewsEnabled()
             ? ledger.pinnedTarget(scanId, identity.subject)
@@ -139,81 +68,18 @@ export class ScanReportReader {
 
         return { ...report, snapshot: { scan, report: report.snapshot } };
       });
+
       const context = { subject: identity.subject, scanId };
 
       if (source.kind === 'vuln') {
-        const query = parseReportQuery('vuln', rawQuery);
-
-        if (!query || query.kind !== 'vuln') {
-          throw new ReportViewError('INVALID_REPORT_QUERY');
-        }
-
-        const { items, ...paging } = pageVuln(
-          source.report.findings,
-          query,
-          context,
-          source.snapshot,
-          source.report.outcome === 'checked',
-        );
-        const page = { ...source.report, findings: items, ...paging };
-        const basis = source.reviewBasis;
-
-        if (!basis) {
-          return page;
-        }
-
-        const analystReviewKeys = Object.fromEntries(
-          items
-            .filter((row) => isReviewableFinding(scanId, row))
-            .map((row) => [row.findingId, reviewTarget(basis, row).snapshotKey] as const),
-        );
-
-        return { ...page, analystReviewKeys };
+        return vulnerabilityPage(source, rawQuery, context);
       }
 
-      if (source.kind === 'sbom') {
-        const query = parseReportQuery('sbom', rawQuery);
-
-        if (!query || query.kind !== 'sbom') {
-          throw new ReportViewError('INVALID_REPORT_QUERY');
-        }
-
-        const { items, ...paging } = pageSbom(
-          source.report.components,
-          query,
-          context,
-          source.snapshot,
-          source.report.outcome === 'checked',
-        );
-
-        return { ...source.report, components: items, ...paging };
-      }
-
-      const query = parseReportQuery('secret', rawQuery);
-
-      if (!query || query.kind !== 'secret') {
-        throw new ReportViewError('INVALID_REPORT_QUERY');
-      }
-
-      const { items, ...paging } = pageSecrets(
-        source.report.findings,
-        query,
-        context,
-        source.snapshot,
-        source.report.coverage.outcome === 'checked',
-      );
-
-      return { ...source.report, findings: items, ...paging };
+      return source.kind === 'sbom'
+        ? sbomPage(source, rawQuery, context)
+        : secretPage(source, rawQuery, context);
     } catch (error) {
-      if (!(error instanceof ReportViewError)) {
-        throw error;
-      }
-
-      if (error.errorCode === 'REPORT_CURSOR_STALE') {
-        throw new ConflictException({ errorCode: error.errorCode });
-      }
-
-      throw new BadRequestException({ errorCode: error.errorCode });
+      throw reportException(error);
     }
   }
 
@@ -225,63 +91,25 @@ export class ScanReportReader {
     reviewPinned?: ReviewPinned,
   ) {
     const archive = ledger.archiveResult(scanId, identity.subject);
-    const archiveSnapshot = archive && {
-      receipt: archive.receipt,
-      scannerVersion: archive.scannerVersion,
-      checkedAt: archive.checkedAt,
-      [kind]: archive[kind],
-    };
+    const snapshot = archive && archiveSnapshot(archive, kind);
 
     if (kind === 'vuln') {
       const result = archive?.vuln;
 
       if (result && archive) {
-        const report =
-          result.outcome === 'checked'
-            ? {
-                outcome: result.outcome,
-                coverage: 'image',
-                image: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
-                platform: archive.receipt.platform,
-                findings: result.findings,
-                findingCount: result.findings.length,
-                db: result.db,
-                os: result.os,
-                node: result.node,
-                scannerVersion: archive.scannerVersion,
-                checkedAt: new Date(archive.checkedAt).toISOString(),
-                ...archivePolicyMetadata(archive),
-              }
-            : {
-                outcome: result.outcome,
-                reason: result.reason,
-                ...persistedFailureDetail(result),
-                coverage: 'image',
-                findings: [],
-                ...archiveFailureCode(result),
-                ...unsupportedVulnMetadata(archive, result),
-              };
-
         return {
           kind,
-          report,
-          snapshot: archiveSnapshot,
+          report: archiveVulnReport(archive, result),
+          snapshot,
           reviewBasis: findingReviewBasis(scanId, reviewPinned, { archive })?.basis,
         };
       }
 
-      const dataset = ledger.vulnDataset(scanId, identity.subject);
-
-      if (!dataset) {
-        throw new NotFoundException();
-      }
-
-      const { dbEvidence, ...report } =
-        dataset.outcome === 'checked' ? dataset : { ...dataset, dbEvidence: undefined };
+      const dataset = requireReport(ledger.vulnDataset(scanId, identity.subject));
 
       return {
         kind,
-        report: { ...report, ...(dbEvidence ? policyMetadata(dbEvidence) : {}) },
+        report: datasetVulnReport(dataset),
         snapshot: dataset,
         reviewBasis: findingReviewBasis(scanId, reviewPinned, { dataset })?.basis,
       };
@@ -291,29 +119,10 @@ export class ScanReportReader {
       const result = archive?.sbom;
 
       if (result && archive) {
-        const report =
-          result.outcome === 'checked'
-            ? {
-                outcome: result.outcome,
-                coverage: 'image',
-                image: result.sbom.image,
-                platform: result.sbom.platform,
-                os: result.sbom.os,
-                components: result.sbom.components,
-                componentCount: result.sbom.components.length,
-                scannerVersion: archive.scannerVersion,
-                checkedAt: new Date(archive.checkedAt).toISOString(),
-              }
-            : uncheckedSbomReport(result);
-
-        return { kind, report, snapshot: archiveSnapshot };
+        return { kind, report: archiveSbomReport(archive, result), snapshot };
       }
 
-      const report = ledger.sbomDataset(scanId, identity.subject);
-
-      if (!report) {
-        throw new NotFoundException();
-      }
+      const report = requireReport(ledger.sbomDataset(scanId, identity.subject));
 
       return { kind, report, snapshot: report };
     }
@@ -321,95 +130,26 @@ export class ScanReportReader {
     const result = archive?.secret;
 
     if (result && archive) {
-      const report =
-        result.outcome === 'checked'
-          ? {
-              findings: result.findings,
-              coverage: {
-                check: 'secret',
-                outcome: result.outcome,
-                coverage: 'image',
-                findingCount: result.findings.length,
-                errorCode: null,
-                scannerVersion: archive.scannerVersion,
-                checkedAt: new Date(archive.checkedAt).toISOString(),
-              },
-            }
-          : {
-              findings: [],
-              coverage: {
-                check: 'secret',
-                outcome: result.outcome,
-                coverage: 'image',
-                reason: result.reason,
-                ...persistedFailureDetail(result),
-                findingCount: null,
-                errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED',
-                scannerVersion: archive.scannerVersion,
-              },
-            };
-
-      return { kind, report, snapshot: archiveSnapshot };
+      return { kind, report: archiveSecretReport(archive, result), snapshot };
     }
 
-    const report = ledger.secretDataset(scanId, identity.subject);
-
-    if (!report) {
-      throw new NotFoundException();
-    }
+    const report = requireReport(ledger.secretDataset(scanId, identity.subject));
 
     return { kind, report, snapshot: report };
   }
 
   results(identity: Identity, scanId: string, cursor: string | undefined, limit: string | undefined) {
-    const { start, pageSize } = parseLegacyPage(scanId, cursor, limit);
+    const page = parseLegacyPage(scanId, cursor, limit);
     const ledger = this.getLedger();
 
-    return ledger.readReportSnapshot(() => {
+    return ledger.readReportSnapshot<LegacySecretPage | ReturnType<typeof archiveSecretPage>>(() => {
       const archive = ledger.archiveResult(scanId, identity.subject);
 
       if (archive?.secret) {
-        const result = archive.secret;
-
-        if (result.outcome !== 'checked') {
-          return {
-            findings: [],
-            nextCursor: null,
-            coverage: {
-              check: 'secret',
-              coverage: 'image',
-              outcome: result.outcome,
-              reason: result.reason,
-              ...persistedFailureDetail(result),
-              findingCount: null,
-              errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED',
-              scannerVersion: archive.scannerVersion,
-            },
-          };
-        }
-
-        const { end, nextCursor } = archivePageBounds(start, pageSize, result.findings.length);
-
-        return {
-          findings: result.findings.slice(start, end),
-          nextCursor,
-          coverage: {
-            check: 'secret',
-            outcome: 'checked',
-            coverage: 'image',
-            findingCount: result.findings.length,
-            errorCode: null,
-            scannerVersion: archive.scannerVersion,
-            checkedAt: new Date(archive.checkedAt).toISOString(),
-          },
-        };
+        return archiveSecretPage(archive, archive.secret, page);
       }
 
-      const result = ledger.findings(scanId, identity.subject, start, pageSize);
-
-      if (!result) {
-        throw new NotFoundException();
-      }
+      const result = requireReport(ledger.findings(scanId, identity.subject, page.start, page.pageSize));
 
       return { ...result, coverage: ledger.result(scanId, identity.subject) ?? null };
     });
@@ -425,11 +165,7 @@ export class ScanReportReader {
     const noGraph = { outcome: 'unavailable', scanId, reason: 'NO_GRAPH' } as const;
 
     return ledger.readReportSnapshot(() => {
-      const scan = ledger.snapshot(scanId, identity.subject);
-
-      if (!scan) {
-        throw new NotFoundException();
-      }
+      const scan = requireReport(ledger.snapshot(scanId, identity.subject));
 
       if (!['completed', 'partial', 'failed', 'cancelled'].includes(scan.state)) {
         return notChecked;
@@ -467,94 +203,36 @@ export class ScanReportReader {
   }
 
   sbom(identity: Identity, scanId: string, cursor: string | undefined, limit: string | undefined) {
-    const { start, pageSize } = parseLegacyPage(scanId, cursor, limit);
+    const page = parseLegacyPage(scanId, cursor, limit);
     const ledger = this.getLedger();
     const archive = ledger.archiveResult(scanId, identity.subject);
 
     if (archive?.sbom) {
-      const result = archive.sbom;
-
-      if (result.outcome !== 'checked') {
-        return { ...uncheckedSbomReport(result), nextCursor: null };
-      }
-
-      const { end, nextCursor } = archivePageBounds(start, pageSize, result.sbom.components.length);
-
-      return {
-        outcome: 'checked',
-        coverage: 'image',
-        image: result.sbom.image,
-        platform: result.sbom.platform,
-        os: result.sbom.os,
-        components: result.sbom.components.slice(start, end),
-        componentCount: result.sbom.components.length,
-        nextCursor,
-        scannerVersion: archive.scannerVersion,
-        checkedAt: new Date(archive.checkedAt).toISOString(),
-      };
+      return archiveSbomPage(archive, archive.sbom, page);
     }
 
-    const report = ledger.sbom(scanId, identity.subject, start, pageSize);
+    const report = requireReport(ledger.sbom(scanId, identity.subject, page.start, page.pageSize));
 
-    if (!report) {
-      throw new NotFoundException();
-    }
-
-    if (report.outcome === 'checked' && start > report.componentCount) {
-      throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
+    if (report.outcome === 'checked') {
+      assertPageStart(page.start, report.componentCount);
     }
 
     return report;
   }
 
   vuln(identity: Identity, scanId: string, cursor: string | undefined, limit: string | undefined) {
-    const { start, pageSize } = parseLegacyPage(scanId, cursor, limit);
+    const page = parseLegacyPage(scanId, cursor, limit);
     const ledger = this.getLedger();
     const archive = ledger.archiveResult(scanId, identity.subject);
 
     if (archive?.vuln) {
-      const result = archive.vuln;
-
-      if (result.outcome !== 'checked') {
-        return {
-          outcome: result.outcome,
-          reason: result.reason,
-          ...persistedFailureDetail(result),
-          ...archiveFailureCode(result),
-          coverage: 'image',
-          findings: [],
-          nextCursor: null,
-          ...unsupportedVulnMetadata(archive, result),
-        };
-      }
-
-      const { end, nextCursor } = archivePageBounds(start, pageSize, result.findings.length);
-
-      return {
-        outcome: 'checked',
-        coverage: 'image',
-        image: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
-        platform: archive.receipt.platform,
-        findings: result.findings.slice(start, end),
-        findingCount: result.findings.length,
-        nextCursor,
-        db: result.db,
-        os: result.os,
-        node: result.node,
-        scannerVersion: archive.scannerVersion,
-        checkedAt: new Date(archive.checkedAt).toISOString(),
-        ...archivePolicyMetadata(archive),
-      };
+      return archiveVulnPage(archive, archive.vuln, page);
     }
 
-    const report = ledger.vuln(scanId, identity.subject, start, pageSize);
+    const report = requireReport(ledger.vuln(scanId, identity.subject, page.start, page.pageSize));
 
-    if (!report) {
-      throw new NotFoundException();
-    }
-
-    if (report.outcome === 'checked' && start > report.findingCount) {
-      throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
+    if (report.outcome === 'checked') {
+      assertPageStart(page.start, report.findingCount);
     }
 
     if (report.outcome === 'checked' && report.dbEvidence) {

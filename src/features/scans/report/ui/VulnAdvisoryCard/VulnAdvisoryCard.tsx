@@ -25,7 +25,8 @@ const severityLabels = {
   LOW: 'Низкая оценка',
   UNKNOWN: 'Опасность неизвестна',
 };
-type PlainField = AdvisoryV1['assessments'][number]['title'];
+type Assessment = AdvisoryV1['assessments'][number];
+type PlainField = Assessment['title'];
 const fieldLabels = {
   available: '',
   missing: 'Не предоставлено источником',
@@ -77,6 +78,25 @@ function CopyVector({ vector }: { vector: string }) {
       >
         Копировать вектор CVSS 3.1
       </button>
+    </>
+  );
+}
+
+function renderCvss(cvss: Assessment['cvss']) {
+  if (!cvss) {
+    return <p>CVSS не предоставлен источником</p>;
+  }
+
+  const { version, vector } = cvss;
+
+  return (
+    <>
+      <p>
+        CVSS {version ?? `${cvss.family}, версия: ${fieldLabels[cvss.versionState]}`} · оценка источника:{' '}
+        {cvss.reportedScore ?? fieldLabels[cvss.scoreState]} · оценка не пересчитывалась
+      </p>
+      <p style={{ overflowWrap: 'anywhere' }}>Вектор: {vector ?? fieldLabels[cvss.vectorState]}</p>
+      {version === '3.1' && vector && validCvssVector(vector, '3.1') ? <CopyVector vector={vector} /> : null}
     </>
   );
 }
@@ -270,27 +290,7 @@ export function VulnAdvisoryCard({
                       Оценка: {item.severity ?? 'не указана'} · Версия исправления:{' '}
                       {item.fixedVersion ?? 'не указана'}
                     </p>
-                    {item.cvss ? (
-                      <>
-                        <p>
-                          CVSS{' '}
-                          {item.cvss.version ??
-                            `${item.cvss.family}, версия: ${fieldLabels[item.cvss.versionState]}`}{' '}
-                          · оценка источника: {item.cvss.reportedScore ?? fieldLabels[item.cvss.scoreState]} ·
-                          оценка не пересчитывалась
-                        </p>
-                        <p style={{ overflowWrap: 'anywhere' }}>
-                          Вектор: {item.cvss.vector ?? fieldLabels[item.cvss.vectorState]}
-                        </p>
-                        {item.cvss.version === '3.1' &&
-                        item.cvss.vector &&
-                        validCvssVector(item.cvss.vector, '3.1') ? (
-                          <CopyVector vector={item.cvss.vector} />
-                        ) : null}
-                      </>
-                    ) : (
-                      <p>CVSS не предоставлен источником</p>
-                    )}
+                    {renderCvss(item.cvss)}
                   </div>
                 ))}
               </>

@@ -298,24 +298,65 @@ export const readinessBlockerSchema = z.enum([
   'history-store-unavailable',
   'provider-profile-unavailable',
 ]);
-export const publicReadinessShape = {
+export type ReadinessBlocker = z.infer<typeof readinessBlockerSchema>;
+
+const readinessStatus = {
   status: z.enum(['setup-required', 'locally-configured']),
   localReady: z.boolean(),
-  blockers: z
-    .array(readinessBlockerSchema)
-    .max(5)
-    .refine((v) => new Set(v).size === v.length),
-  credential: z.enum(['unconfigured', 'missing', 'unsafe', 'metadata-valid']),
+};
+const readinessStores = {
   quota: z.enum(['available', 'unavailable']),
   history: z.enum(['available', 'unavailable']),
-  provider: catalog,
+};
+const readinessPolicy = {
   generationVerified: z.literal(false),
   requiresConsent: z.literal(true),
   acceptsCredentials: z.literal(false),
+};
+
+function readinessBlockers<T extends z.ZodType<string>>(schema: T) {
+  return z
+    .array(schema)
+    .max(5)
+    .refine((v) => new Set(v).size === v.length);
+}
+
+function storeBlockers(value: z.infer<z.ZodObject<typeof readinessStores>>) {
+  const blockers: ('quota-store-unavailable' | 'history-store-unavailable')[] = [];
+
+  if (value.quota !== 'available') {
+    blockers.push('quota-store-unavailable');
+  }
+
+  if (value.history !== 'available') {
+    blockers.push('history-store-unavailable');
+  }
+
+  return blockers;
+}
+
+function matchesReadiness(
+  value: z.infer<z.ZodObject<typeof readinessStatus>> & { blockers: string[] },
+  expected: string[],
+) {
+  return (
+    JSON.stringify(expected) === JSON.stringify(value.blockers) &&
+    value.localReady === !expected.length &&
+    value.status === (expected.length ? 'setup-required' : 'locally-configured')
+  );
+}
+
+export const publicReadinessShape = {
+  ...readinessStatus,
+  blockers: readinessBlockers(readinessBlockerSchema),
+  credential: z.enum(['unconfigured', 'missing', 'unsafe', 'metadata-valid']),
+  ...readinessStores,
+  provider: catalog,
+  ...readinessPolicy,
   setupAction: z.literal('operator-public-file-configuration'),
 };
 export function validPublicReadiness(value: z.infer<z.ZodObject<typeof publicReadinessShape>>) {
-  const expected: z.infer<typeof readinessBlockerSchema>[] = [];
+  const expected: ReadinessBlocker[] = [];
 
   if (value.provider.status !== 'catalog-listed-unprobed') {
     expected.push('configuration-required');
@@ -325,54 +366,39 @@ export function validPublicReadiness(value: z.infer<z.ZodObject<typeof publicRea
     expected.push(value.credential === 'unsafe' ? 'public-key-unsafe' : 'public-key-required');
   }
 
-  if (value.quota !== 'available') {
-    expected.push('quota-store-unavailable');
-  }
-
-  if (value.history !== 'available') {
-    expected.push('history-store-unavailable');
-  }
+  expected.push(...storeBlockers(value));
 
   if (value.provider.status !== 'catalog-listed-unprobed') {
     expected.push('provider-profile-unavailable');
   }
 
-  return (
-    JSON.stringify(expected) === JSON.stringify(value.blockers) &&
-    value.localReady === !expected.length &&
-    value.status === (expected.length ? 'setup-required' : 'locally-configured')
-  );
+  return matchesReadiness(value, expected);
 }
-export type ReadinessBlocker = z.infer<typeof readinessBlockerSchema>;
 
+const paidProviderReadiness = {
+  status: z.enum(['configured-unprobed', 'configuration-unavailable']),
+  liveVerified: z.literal(false),
+};
 export const openAiReadinessShape = {
-  status: z.enum(['setup-required', 'locally-configured']),
-  localReady: z.boolean(),
-  blockers: z
-    .array(
-      z.enum([
-        'configuration-required',
-        'environment-key-required',
-        'accounting-configuration-required',
-        'quota-store-unavailable',
-        'history-store-unavailable',
-      ]),
-    )
-    .max(5)
-    .refine((v) => new Set(v).size === v.length),
+  ...readinessStatus,
+  blockers: readinessBlockers(
+    z.enum([
+      'configuration-required',
+      'environment-key-required',
+      'accounting-configuration-required',
+      'quota-store-unavailable',
+      'history-store-unavailable',
+    ]),
+  ),
   credential: z.enum(['unavailable', 'environment-valid']),
-  quota: z.enum(['available', 'unavailable']),
-  history: z.enum(['available', 'unavailable']),
+  ...readinessStores,
   accounting: z.enum(['unavailable', 'configured']),
   provider: z.strictObject({
     name: z.literal('OpenAI'),
     model: z.literal(OPENAI_MODEL).nullable(),
-    status: z.enum(['configured-unprobed', 'configuration-unavailable']),
-    liveVerified: z.literal(false),
+    ...paidProviderReadiness,
   }),
-  generationVerified: z.literal(false),
-  requiresConsent: z.literal(true),
-  acceptsCredentials: z.literal(false),
+  ...readinessPolicy,
   setupAction: z.literal('operator-server-environment-configuration'),
 };
 export function validOpenAiReadiness(value: z.infer<z.ZodObject<typeof openAiReadinessShape>>) {
@@ -403,19 +429,9 @@ function validPaidReadiness(
     expected.push('accounting-configuration-required');
   }
 
-  if (value.quota !== 'available') {
-    expected.push('quota-store-unavailable');
-  }
+  expected.push(...storeBlockers(value));
 
-  if (value.history !== 'available') {
-    expected.push('history-store-unavailable');
-  }
-
-  return (
-    JSON.stringify(expected) === JSON.stringify(value.blockers) &&
-    value.localReady === !expected.length &&
-    value.status === (expected.length ? 'setup-required' : 'locally-configured')
-  );
+  return matchesReadiness(value, expected);
 }
 
 export const moduleApiReadinessShape = {
@@ -424,8 +440,7 @@ export const moduleApiReadinessShape = {
   provider: z.strictObject({
     name: z.literal('ModuleAPI'),
     model: moduleApiModelSchema.nullable(),
-    status: z.enum(['configured-unprobed', 'configuration-unavailable']),
-    liveVerified: z.literal(false),
+    ...paidProviderReadiness,
     retention: z.literal('unknown'),
     operatorApprovedRouting: z.literal(true),
     zeroDataRetentionVerified: z.literal(false),

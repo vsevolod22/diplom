@@ -132,9 +132,7 @@ export class LlmController {
     const { signal, detach } = watchDisconnect(req, res);
     let result: HistoryResult | undefined;
     try {
-      result = await this.safe(() =>
-        this.llm.history().generate(req, scanId, body, signal, representation),
-      );
+      result = await this.safe(() => this.llm.history().generate(req, scanId, body, signal, representation));
 
       if (representation === 'ndjson') {
         if (!result.delivery) {

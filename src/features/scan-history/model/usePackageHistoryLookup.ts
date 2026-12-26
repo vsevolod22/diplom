@@ -3,6 +3,7 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { lookupSavedPackages } from '@/features/saved-package-lookup';
 import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
+import { historyReadOptions } from './historyReads';
 import { buildPackageHistoryRows, type PackageRecord, type SampleEntry } from './packageHistorySample';
 import { useHistoryVisitState } from './useHistoryVisitState';
 
@@ -14,6 +15,13 @@ type SavedSearch = {
   draft: Draft;
   result: (CompletedRun & { sampleKey: string }) | null;
 };
+
+function packageQueryFromForm(element: HTMLFormElement) {
+  const form = new FormData(element);
+  const field = (name: string) => String(form.get(name) ?? '');
+
+  return parsePackageQuery(field('ecosystem'), field('packageName'), field('version'));
+}
 
 export function usePackageHistoryLookup(
   sample: readonly SampleEntry[],
@@ -66,12 +74,7 @@ export function usePackageHistoryLookup(
       return;
     }
 
-    const form = new FormData(event.currentTarget);
-    const query = parsePackageQuery(
-      String(form.get('ecosystem') ?? ''),
-      String(form.get('packageName') ?? ''),
-      String(form.get('version') ?? ''),
-    );
+    const query = packageQueryFromForm(event.currentTarget);
 
     if (!query) {
       return;
@@ -85,10 +88,7 @@ export function usePackageHistoryLookup(
     try {
       const lookups = await client.fetchQuery({
         queryKey: key,
-        staleTime: 0,
-        gcTime: 0,
-        retry: false,
-        networkMode: 'always',
+        ...historyReadOptions,
         queryFn: ({ signal }) =>
           lookupSavedPackages(
             transport,

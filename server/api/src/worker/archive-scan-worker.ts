@@ -267,8 +267,7 @@ function publicVulnOutcome(
   const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
   const node = results.some(
     (result) =>
-      ['node-pkg', 'npm', 'yarn', 'pnpm'].includes(result.Type ?? '') &&
-      (result.Packages?.length ?? 0) > 0,
+      ['node-pkg', 'npm', 'yarn', 'pnpm'].includes(result.Type ?? '') && (result.Packages?.length ?? 0) > 0,
   );
   const nodeCoverage = node ? { outcome: 'checked' as const } : nodeUnknown;
 
@@ -290,8 +289,8 @@ function nginxVulnOutcome(
   raw: Record<string, unknown>,
   targetImage: string,
   binding: ArchiveBinding,
-  db: Readonly<VerifiedDbIdentity> | undefined,
-  after: Readonly<VerifiedDbIdentity>,
+  dbBefore: Readonly<VerifiedDbIdentity> | undefined,
+  dbAfter: Readonly<VerifiedDbIdentity>,
 ): VulnOutcome {
   if (
     !os ||
@@ -308,10 +307,11 @@ function nginxVulnOutcome(
   // Missing/unknown/malformed required OS evidence is failed, not unsupported.
   if (os.EOSL === true) {
     const reason = 'OS_EOL';
+
     return {
       outcome: 'unsupported',
       reason,
-      db,
+      db: dbBefore,
       os: { outcome: 'unsupported', reason },
       node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
     };
@@ -326,7 +326,7 @@ function nginxVulnOutcome(
   return {
     outcome: 'checked',
     findings,
-    db: after,
+    db: dbAfter,
     os: { outcome: 'checked' },
     node: node ? { outcome: 'checked' } : { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
   };
@@ -336,17 +336,15 @@ type Lifecycle = Omit<typeof archiveLifecycle, 'prepare'> &
   DeadlineLifecycle & {
     prepare: (signal?: AbortSignal) => ReturnType<typeof prepareNginxArchive>;
   };
-async function scanArchiveChecks(
-  checks: Array<'secret' | 'sbom' | 'vuln'>,
-  options: {
-    signal?: AbortSignal;
-    vuln?: VulnScanOptions;
-    onCheckpoint?: (check: 'secret' | 'sbom' | 'vuln', report: ArchiveScanReport) => boolean;
-  },
-  lifecycle: Lifecycle,
-  publicImage: boolean,
-): Promise<ArchiveScanReport> {
-  const limits = publicImage ? PUBLIC_IMAGE_LIMITS : ARCHIVE_LIMITS;
+type ArchiveCheck = 'secret' | 'sbom' | 'vuln';
+type ScanOptions = {
+  signal?: AbortSignal;
+  vuln?: VulnScanOptions;
+  onCheckpoint?: (check: ArchiveCheck, report: ArchiveScanReport) => boolean;
+};
+type PreparedArchive = Awaited<ReturnType<Lifecycle['prepare']>>;
+
+function validateChecks(checks: ArchiveCheck[]): void {
   const order = ['secret', 'sbom', 'vuln'];
 
   if (
@@ -359,23 +357,21 @@ async function scanArchiveChecks(
   ) {
     throw new Error('Invalid archive checks');
   }
+}
 
-  lifecycle.requireScanner();
-  const controller = new AbortController();
-  const deadline = AbortSignal.any([
-    AbortSignal.timeout(600_000),
-    ...(lifecycle.deadlineSignal ? [lifecycle.deadlineSignal] : []),
-  ]);
-  const signal = AbortSignal.any([controller.signal, deadline, ...(options.signal ? [options.signal] : [])]);
-  const archive = await lifecycle.prepare(signal);
-  const targetImage = `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`;
-  const binding = { receipt: archive.receipt, archivePath: archive.archivePath };
-  let scratchPeak = archive.metrics.archiveBytes;
-  let monitoring = false,
-    scratchInvalid = false,
-    checkpointAccepted = false;
+function scanFailures(detailed: boolean, deadline: AbortSignal, controller: AbortController) {
+  let scratchInvalid = false;
   let scratchDetail: ImageFailureDetail | undefined;
-  const detailed = publicImage && archive.receipt.resourcePolicyVersion === PUBLIC_IMAGE_RESOURCE_POLICY;
+  function invalidateScratch() {
+    scratchInvalid = true;
+    controller.abort();
+  }
+
+  function auditFailure(error: unknown) {
+    scratchDetail = imageFailureDetail(error);
+    invalidateScratch();
+  }
+
   const withDetail = (value: Failure, detail?: ImageFailureDetail): Failure =>
     detailed && detail ? { ...value, failureDetail: detail } : value;
   const abortedFailure = () =>
@@ -387,6 +383,169 @@ async function scanArchiveChecks(
           ? { reason: 'DEADLINE_EXCEEDED', stage: 'scan' }
           : undefined,
     );
+  function scanFailure(error: unknown, signal: AbortSignal): Failure {
+    const detail = imageFailureDetail(error);
+
+    return signal.aborted
+      ? abortedFailure()
+      : withDetail(
+          failure(detailed && detail?.reason === 'DEADLINE_EXCEEDED' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED'),
+          detail,
+        );
+  }
+
+  return { invalidateScratch, auditFailure, abortedFailure, scanFailure };
+}
+
+function monitorScratch(
+  audit: () => Promise<number>,
+  auditFailure: (error: unknown) => void,
+  initialBytes: number,
+) {
+  let monitoring = false;
+  let peak = initialBytes;
+  function record(bytes: number) {
+    peak = Math.max(peak, bytes);
+  }
+
+  const monitor = setInterval(() => {
+    if (monitoring) {
+      return;
+    }
+
+    monitoring = true;
+    void (async () => {
+      record(await audit());
+    })()
+      .catch(auditFailure)
+      .finally(() => {
+        monitoring = false;
+      });
+  }, 100);
+
+  return {
+    monitor,
+    record,
+    get peak() {
+      return peak;
+    },
+    get monitoring() {
+      return monitoring;
+    },
+  };
+}
+
+function applyDbPolicy(report: ArchiveScanReport, options: ScanOptions, stage: 'checkpoint' | 'final') {
+  if (!report.vuln || report.vuln.outcome === 'failed' || !report.vuln.db) {
+    return;
+  }
+
+  try {
+    const policy = options.vuln?.policy ?? LEGACY_DB_POLICY;
+    assertDbFreshness(report.vuln.db, report.checkedAt, policy);
+
+    if (policy === CURRENT_DB_POLICY) {
+      if (stage === 'checkpoint') {
+        // The provisional policy belongs only to this checkpoint.
+        report.vuln = {
+          ...report.vuln,
+          dbPolicy: evaluateDbPolicy(report.vuln.db, policy, report.checkedAt),
+        };
+      } else {
+        report.vuln.dbPolicy = evaluateDbPolicy(report.vuln.db, policy, report.checkedAt);
+      }
+    }
+  } catch {
+    report.vuln = failure('DB_UNAVAILABLE');
+  }
+}
+
+function archivePublication(
+  archive: PreparedArchive,
+  scratch: ReturnType<typeof monitorScratch>,
+  options: ScanOptions,
+  controller: AbortController,
+  signal: AbortSignal,
+) {
+  let checkpointAccepted = false;
+  const report: ArchiveScanReport = {
+    receipt: archive.receipt,
+    scannerVersion: '0.69.3',
+    checkedAt: 0,
+    metrics: { ...archive.metrics, scratchPeak: scratch.peak },
+  };
+
+  function checkpoint(check: ArchiveCheck) {
+    const completed: ArchiveScanReport = {
+      receipt: report.receipt,
+      scannerVersion: report.scannerVersion,
+      checkedAt: Date.now(),
+      metrics: { ...archive.metrics, scratchPeak: scratch.peak },
+      [check]: report[check],
+    };
+    applyDbPolicy(completed, options, 'checkpoint');
+
+    return completed;
+  }
+
+  function recordAcceptance(accepted: boolean) {
+    if (accepted) {
+      checkpointAccepted = true;
+    } else {
+      controller.abort();
+    }
+  }
+
+  function finish(checks: ArchiveCheck[], abortedFailure: () => Failure) {
+    // Accepted audited evidence belongs to the fenced checkpoint, not this mutable
+    // report. A later audit/deadline failure must retain recovery authority instead
+    // of delivering replacement failures (or any later unaudited checked output).
+    if (signal.aborted && checkpointAccepted) {
+      throw new Error('Archive interrupted after accepted checkpoint');
+    }
+
+    if (signal.aborted) {
+      for (const check of checks) {
+        report[check] = abortedFailure();
+      }
+    }
+
+    // Capture true completion once; ledger replaces only the provisional evaluation at its own fence.
+    report.checkedAt = Date.now();
+    report.metrics.scratchPeak = scratch.peak;
+    applyDbPolicy(report, options, 'final');
+
+    return report;
+  }
+
+  return { report, checkpoint, recordAcceptance, finish };
+}
+
+async function scanArchiveChecks(
+  checks: ArchiveCheck[],
+  options: ScanOptions,
+  lifecycle: Lifecycle,
+  publicImage: boolean,
+): Promise<ArchiveScanReport> {
+  const limits = publicImage ? PUBLIC_IMAGE_LIMITS : ARCHIVE_LIMITS;
+  validateChecks(checks);
+  lifecycle.requireScanner();
+  const controller = new AbortController();
+  const deadline = AbortSignal.any([
+    AbortSignal.timeout(600_000),
+    ...(lifecycle.deadlineSignal ? [lifecycle.deadlineSignal] : []),
+  ]);
+  const signal = AbortSignal.any([controller.signal, deadline, ...(options.signal ? [options.signal] : [])]);
+  const archive = await lifecycle.prepare(signal);
+  const targetImage = `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`;
+  const binding = { receipt: archive.receipt, archivePath: archive.archivePath };
+  const initialBytes = archive.metrics.archiveBytes;
+  const detailed = publicImage && archive.receipt.resourcePolicyVersion === PUBLIC_IMAGE_RESOURCE_POLICY;
+  const { invalidateScratch, auditFailure, abortedFailure, scanFailure } = scanFailures(
+    detailed,
+    deadline,
+    controller,
+  );
   let javaIndex: typeof JAVA_INDEX | undefined;
   const audit = () =>
     lifecycle.audit(
@@ -396,31 +555,14 @@ async function scanArchiveChecks(
       limits,
       javaIndex,
     );
-  const monitor = setInterval(() => {
-    if (monitoring) {
-      return;
-    }
-
-    monitoring = true;
-    void (async () => {
-      const bytes = await audit();
-      scratchPeak = Math.max(scratchPeak, bytes);
-    })()
-      .catch((error: unknown) => {
-        scratchDetail = imageFailureDetail(error);
-        scratchInvalid = true;
-        controller.abort();
-      })
-      .finally(() => {
-        monitoring = false;
-      });
-  }, 100);
-  const report: ArchiveScanReport = {
-    receipt: archive.receipt,
-    scannerVersion: '0.69.3',
-    checkedAt: 0,
-    metrics: { ...archive.metrics, scratchPeak },
-  };
+  const scratch = monitorScratch(audit, auditFailure, initialBytes);
+  const { report, checkpoint, recordAcceptance, finish } = archivePublication(
+    archive,
+    scratch,
+    options,
+    controller,
+    signal,
+  );
   try {
     await mkdir(`${archive.directory}/cache`, { mode: 0o700 });
 
@@ -482,154 +624,88 @@ async function scanArchiveChecks(
             outcome: 'checked',
             sbom: parseImageSbom(value, targetImage, 'linux/amd64', binding),
           };
-        } else {
-          const raw = validateArchiveJson(value, binding);
-
-          if (check === 'secret') {
-            report.secret = {
-              outcome: 'checked',
-              findings: parseSecretFindings(raw, publicImage ? binding : undefined),
-            };
-          } else {
-            const metadata = raw.Metadata as { OS?: ArchiveOs };
-            let after: Readonly<VerifiedDbIdentity>;
-            try {
-              after = await lifecycle.verifiedDb(options.vuln!);
-
-              if (JSON.stringify(after) !== JSON.stringify(db)) {
-                throw new Error('DB changed');
-              }
-            } catch {
-              report.vuln = signal.aborted ? abortedFailure() : failure('DB_UNAVAILABLE');
-              continue;
-            }
-            const os = metadata.OS;
-            report.vuln = publicImage
-              ? publicVulnOutcome(os, raw, targetImage, binding, after)
-              : nginxVulnOutcome(os, raw, targetImage, binding, db, after);
-          }
+          continue;
         }
+
+        const raw = validateArchiveJson(value, binding);
+
+        if (check === 'secret') {
+          report.secret = {
+            outcome: 'checked',
+            findings: parseSecretFindings(raw, publicImage ? binding : undefined),
+          };
+          continue;
+        }
+
+        const metadata = raw.Metadata as { OS?: ArchiveOs };
+        let after: Readonly<VerifiedDbIdentity>;
+        try {
+          after = await lifecycle.verifiedDb(options.vuln!);
+
+          if (JSON.stringify(after) !== JSON.stringify(db)) {
+            throw new Error('DB changed');
+          }
+        } catch {
+          report.vuln = signal.aborted ? abortedFailure() : failure('DB_UNAVAILABLE');
+          continue;
+        }
+        const os = metadata.OS;
+        report.vuln = publicImage
+          ? publicVulnOutcome(os, raw, targetImage, binding, after)
+          : nginxVulnOutcome(os, raw, targetImage, binding, db, after);
       } catch (error) {
         if (publicImage && check === 'sbom' && !signal.aborted && error instanceof MissingPackageInventory) {
           report.sbom = { outcome: 'unsupported', reason: 'SBOM_INVENTORY_UNKNOWN' };
           continue;
         }
 
-        const detail = imageFailureDetail(error);
-        report[check] = signal.aborted
-          ? abortedFailure()
-          : withDetail(
-              failure(detailed && detail?.reason === 'DEADLINE_EXCEEDED' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED'),
-              detail,
-            );
+        report[check] = scanFailure(error, signal);
       } finally {
         if (options.onCheckpoint && !signal.aborted) {
           // A completed subprocess and parser are not enough: close the scratch audit
           // for this check before granting durable publication authority.
-          while (monitoring) {
+          while (scratch.monitoring) {
             await new Promise((resolve) => setTimeout(resolve, 10));
           }
           try {
             const bytes = await audit();
-            scratchPeak = Math.max(scratchPeak, bytes);
+            scratch.record(bytes);
 
             if (bytes > limits.scratchBytes) {
-              scratchInvalid = true;
-              controller.abort();
+              invalidateScratch();
             }
           } catch (error) {
-            scratchDetail = imageFailureDetail(error);
-            scratchInvalid = true;
-            controller.abort();
+            auditFailure(error);
           }
 
           if (!signal.aborted) {
-            const completed: ArchiveScanReport = {
-              receipt: report.receipt,
-              scannerVersion: report.scannerVersion,
-              checkedAt: Date.now(),
-              metrics: { ...archive.metrics, scratchPeak },
-              [check]: report[check],
-            };
-
-            if (completed.vuln && completed.vuln.outcome !== 'failed' && completed.vuln.db) {
-              try {
-                const policy = options.vuln?.policy ?? LEGACY_DB_POLICY;
-                assertDbFreshness(completed.vuln.db, completed.checkedAt, policy);
-
-                if (policy === CURRENT_DB_POLICY) {
-                  completed.vuln = {
-                    ...completed.vuln,
-                    dbPolicy: evaluateDbPolicy(completed.vuln.db, policy, completed.checkedAt),
-                  };
-                }
-              } catch {
-                completed.vuln = failure('DB_UNAVAILABLE');
-              }
-            }
-
+            const completed = checkpoint(check);
             // Synchronous callback: its SQLite transaction competes directly with cancel.
             // Exceptions are not scanner failures and must not be swallowed/relabelled.
-            if (options.onCheckpoint(check, completed)) {
-              checkpointAccepted = true;
-            } else {
-              controller.abort();
-            }
+            recordAcceptance(options.onCheckpoint(check, completed));
           }
         }
       }
     }
-    clearInterval(monitor);
-    while (monitoring) {
+    clearInterval(scratch.monitor);
+    while (scratch.monitoring) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     try {
       const finalBytes = await audit();
-      scratchPeak = Math.max(scratchPeak, finalBytes);
+      scratch.record(finalBytes);
 
       if (finalBytes > limits.scratchBytes) {
         throw new Error('Invalid archive scratch');
       }
     } catch (error) {
-      scratchDetail = imageFailureDetail(error);
-      scratchInvalid = true;
-      controller.abort();
+      auditFailure(error);
     }
 
-    // Accepted audited evidence belongs to the fenced checkpoint, not this mutable
-    // report. A later audit/deadline failure must retain recovery authority instead
-    // of delivering replacement failures (or any later unaudited checked output).
-    if (signal.aborted && checkpointAccepted) {
-      throw new Error('Archive interrupted after accepted checkpoint');
-    }
-
-    if (signal.aborted) {
-      for (const check of checks) {
-        report[check] = abortedFailure();
-      }
-    }
-
-    // Capture true completion once; ledger replaces only the provisional evaluation at its own fence.
-    report.checkedAt = Date.now();
-    report.metrics.scratchPeak = scratchPeak;
-
-    if (report.vuln && report.vuln.outcome !== 'failed' && report.vuln.db) {
-      try {
-        const policy = options.vuln?.policy ?? LEGACY_DB_POLICY;
-        assertDbFreshness(report.vuln.db, report.checkedAt, policy);
-
-        if (policy === CURRENT_DB_POLICY) {
-          report.vuln.dbPolicy = evaluateDbPolicy(report.vuln.db, policy, report.checkedAt);
-        }
-      } catch {
-        report.vuln = failure('DB_UNAVAILABLE');
-      }
-    }
-
-    return report;
+    return finish(checks, abortedFailure);
   } finally {
-    clearInterval(monitor);
-    while (monitoring) {
+    clearInterval(scratch.monitor);
+    while (scratch.monitoring) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     await archive.cleanup();

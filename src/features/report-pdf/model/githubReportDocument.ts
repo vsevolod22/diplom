@@ -6,7 +6,7 @@ import {
   type GitHubSourceReport,
 } from '@/shared/api/scans/githubScanTransport';
 import { REPORT_SEVERITIES } from '@/shared/api/scans/reportView';
-import type { ReportDocument } from './reportDocument';
+import { checkedCoverage, type ReportDocument } from './reportDocument';
 
 const severityOrder = [...REPORT_SEVERITIES].reverse();
 const severityLabels = {
@@ -44,11 +44,7 @@ function reportCheck(
   inventory = false,
 ): ReportDocument['coverage'][number] {
   if (outcome === 'checked') {
-    return {
-      label,
-      result: `${inventory ? 'Записей в lock-файлах' : 'Находок в проверенной области'}: ${count}`,
-      tone: !inventory && count > 0 ? 'warning' : 'ok',
-    };
+    return checkedCoverage(label, count, inventory ? 'Записей в lock-файлах' : undefined);
   }
 
   const result =
@@ -93,21 +89,7 @@ function staticReportCheck(
   return { ...coverage, result: `${result}. ${files}` };
 }
 
-export function prepareGitHubReport(scan: GitHubScan): ReportDocument {
-  const { report } = scan;
-
-  if (!report) {
-    throw new Error('No saved GitHub report');
-  }
-
-  const commitUrl = canonicalGitHubCommitUrl(report.commitUrl);
-
-  if (!commitUrl) {
-    throw new Error('Invalid saved commit URL');
-  }
-
-  const { repositoryUrl, sha } = gitHubReportCommitIdentity(commitUrl);
-  const { vulnerabilities, dependencies, configuration, secrets } = report;
+function groupAdvisories(vulnerabilities: GitHubSourceReport['vulnerabilities']) {
   const advisories = severityOrder.map((severity) => ({
     severity,
     rows: vulnerabilities.findings.filter((item) => item.severity === severity),
@@ -118,6 +100,11 @@ export function prepareGitHubReport(scan: GitHubScan): ReportDocument {
         `${severityLabels[severity]}: ${rows.length || (vulnerabilities.outcome === 'checked' ? 0 : '—')}`,
     )
     .join(' · ');
+
+  return { advisories, severitySummary };
+}
+
+function githubPlan({ secrets, vulnerabilities, configuration }: GitHubSourceReport) {
   const plan: string[] = [];
 
   if (secrets.findings.length) {
@@ -141,6 +128,27 @@ export function prepareGitHubReport(scan: GitHubScan): ReportDocument {
       'Сверьте охват ниже. Пропущенные файлы и неподдержанные проверки не дают заключения об отсутствии проблем.',
     );
   }
+
+  return plan;
+}
+
+export function prepareGitHubReport(scan: GitHubScan): ReportDocument {
+  const { report } = scan;
+
+  if (!report) {
+    throw new Error('No saved GitHub report');
+  }
+
+  const commitUrl = canonicalGitHubCommitUrl(report.commitUrl);
+
+  if (!commitUrl) {
+    throw new Error('Invalid saved commit URL');
+  }
+
+  const { repositoryUrl, sha } = gitHubReportCommitIdentity(commitUrl);
+  const { vulnerabilities, dependencies, configuration, secrets } = report;
+  const { advisories, severitySummary } = groupAdvisories(vulnerabilities);
+  const plan = githubPlan(report);
 
   return {
     filename: `oci-github-report-${sha.slice(0, 12)}.pdf`,

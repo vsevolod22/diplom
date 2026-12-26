@@ -3,7 +3,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { readScanHistoryTab, scanWorkspacePaths } from '@/features/scans/navigation';
-import { scanSession } from '@/shared/api/auth/scanSession';
+import { historyFocusKey, trackHistoryPosition, type HistoryScope } from './historyPosition';
+
+function historyReturnKey(scope: HistoryScope) {
+  return [...scope, 'history-return'];
+}
 
 export function useHistoryReturnPath(demo: boolean) {
   const live = useLiveScanSession();
@@ -15,15 +19,11 @@ export function useHistoryReturnPath(demo: boolean) {
   }
 
   return !demo && live
-    ? (client.getQueryData<string>([...live.scope, 'history-return']) ?? scanWorkspacePaths(false).list)
+    ? (client.getQueryData<string>(historyReturnKey(live.scope)) ?? scanWorkspacePaths(false).list)
     : scanWorkspacePaths(demo).list;
 }
 
-export function useRememberHistory(
-  scope: readonly [string, number, string],
-  filterKey: string,
-  ready: boolean,
-) {
+export function useRememberHistory(scope: HistoryScope, filterKey: string, ready: boolean) {
   const client = useQueryClient();
   const { key } = useLocation();
   const navigationType = useNavigationType();
@@ -40,11 +40,11 @@ export function useRememberHistory(
       return;
     }
 
-    client.setQueryData([...scope, 'history-focus', key], event.currentTarget.id);
+    client.setQueryData(historyFocusKey(scope, key), event.currentTarget.id);
   }
 
   useLayoutEffect(() => {
-    const queryKey = [...scope, 'history-return'];
+    const queryKey = historyReturnKey(scope);
 
     if (filterKey) {
       client.setQueryData(queryKey, `/scans?${filterKey}`);
@@ -58,43 +58,7 @@ export function useRememberHistory(
       return;
     }
 
-    const queryKey = [...scope, 'history-scroll', key];
-    const focusKey = [...scope, 'history-focus', key];
-    let position: number | undefined;
-    function rememberPosition() {
-      position = window.scrollY;
-    }
-
-    const saved = navigationType === 'POP' ? client.getQueryData<number>(queryKey) : undefined;
-    const frame = requestAnimationFrame(() => {
-      if (saved !== undefined && saved !== window.scrollY) {
-        window.scrollTo({ top: saved, behavior: 'instant' });
-      }
-
-      const rowId = navigationType === 'POP' && client.getQueryData<string>(focusKey);
-
-      if (rowId) {
-        client.removeQueries({ queryKey: focusKey, exact: true });
-        const active = document.activeElement;
-
-        if (active === document.body || active?.id === 'site-content') {
-          document.getElementById(rowId)?.focus({ preventScroll: true });
-        }
-      }
-
-      rememberPosition();
-    });
-    window.addEventListener('scroll', rememberPosition, { passive: true });
-
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', rememberPosition);
-      const current = scanSession();
-
-      if (position !== undefined && current.generation === scope[1] && current.subject === scope[2]) {
-        client.setQueryData(queryKey, position);
-      }
-    };
+    return trackHistoryPosition(client, scope, key, navigationType === 'POP');
   }, [client, key, navigationType, ready, scope]);
 
   return rememberRow;

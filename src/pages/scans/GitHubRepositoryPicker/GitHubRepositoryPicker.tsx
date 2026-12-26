@@ -44,11 +44,27 @@ function description({ draft, head, commit, results, page, name, loading }: Prop
   return null;
 }
 
-export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, onCommitEnter }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const statusRef = useRef<HTMLParagraphElement>(null);
-  const [attempted, setAttempted] = useState(false);
-  const { input, name, head, results, page, error, searchable, search, commit, loading } = picker;
+function inputIssue({ input, name, commit, searchable }: Props['picker'], attempted: boolean) {
+  const query = input.trim();
+
+  if (name || commit || searchable || (!attempted && query.length <= 1)) {
+    return null;
+  }
+
+  if (!query) {
+    return 'Укажите репозиторий или коммит.';
+  }
+
+  return query.length === 1
+    ? 'Для поиска введите хотя бы два символа.'
+    : 'Укажите owner/repo, ссылку на репозиторий или коммит с полным SHA без параметров.';
+}
+
+function usePickerErrorToast(
+  { error, name, search }: Props['picker'],
+  disabled: boolean,
+  onRefresh: () => void,
+) {
   const retryRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     retryRef.current = error && !disabled ? () => (name ? onRefresh() : search(error.page)) : null;
@@ -72,20 +88,25 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, 
       toast.dismiss(id);
     };
   }, [error]);
-  const query = input.trim();
-  const invalid = !name && !commit && !searchable && (attempted || query.length > 1);
-  const issue = !query
-    ? 'Укажите репозиторий или коммит.'
-    : query.length === 1
-      ? 'Для поиска введите хотя бы два символа.'
-      : 'Укажите owner/repo, ссылку на репозиторий или коммит с полным SHA без параметров.';
+}
 
-  function runWithFocus(event: MouseEvent<HTMLButtonElement>, action: () => void) {
-    if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
-      statusRef.current?.focus();
-    }
+export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, onCommitEnter }: Props) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const [attempted, setAttempted] = useState(false);
+  const { input, name, head, results, page, error, searchable, search, commit, loading } = picker;
+  usePickerErrorToast(picker, disabled, onRefresh);
+  const issue = inputIssue(picker, attempted);
+  const invalid = issue !== null;
 
-    action();
+  function withStatusFocus(action: () => void) {
+    return (event: MouseEvent<HTMLButtonElement>) => {
+      if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
+        statusRef.current?.focus();
+      }
+
+      action();
+    };
   }
 
   return (
@@ -138,15 +159,10 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, 
       </div>
       <div className="github-picker__status">
         <p id="github-url-help" ref={statusRef} role="status" tabIndex={-1} data-invalid={invalid}>
-          {invalid ? issue : description(picker)}
+          {issue ?? description(picker)}
         </p>
         {name && !loading && head && (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={disabled}
-            onClick={(event) => runWithFocus(event, onRefresh)}
-          >
+          <Button type="button" variant="ghost" disabled={disabled} onClick={withStatusFocus(onRefresh)}>
             <RefreshCw size={16} aria-hidden="true" /> Обновить коммит
           </Button>
         )}
@@ -155,7 +171,7 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, 
             type="button"
             variant="ghost"
             disabled={disabled}
-            onClick={(event) => runWithFocus(event, () => search(page))}
+            onClick={withStatusFocus(() => search(page))}
           >
             Повторить поиск
           </Button>
@@ -186,7 +202,7 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, 
                 type="button"
                 variant="secondary"
                 disabled={disabled || loading}
-                onClick={(event) => runWithFocus(event, () => search(page - 1))}
+                onClick={withStatusFocus(() => search(page - 1))}
               >
                 <ChevronLeft size={16} aria-hidden="true" /> Назад
               </Button>
@@ -196,7 +212,7 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, 
                 type="button"
                 variant="secondary"
                 disabled={disabled || loading}
-                onClick={(event) => runWithFocus(event, () => search(page + 1))}
+                onClick={withStatusFocus(() => search(page + 1))}
               >
                 Далее <ChevronRight size={16} aria-hidden="true" />
               </Button>

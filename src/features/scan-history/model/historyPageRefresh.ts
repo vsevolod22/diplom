@@ -8,7 +8,16 @@ type HistoryPage = {
   nextCursor: string | null;
 };
 
-const traversals = new WeakMap<AbortSignal, { ids: Set<string>; cursors: Set<string | null> }>();
+type HistoryQuery = { state: { data?: InfiniteData<HistoryPage>; error: unknown } };
+type Traversal = { ids: Set<string>; cursors: Set<string | null> };
+const traversals = new WeakMap<AbortSignal, Traversal>();
+
+function startTraversal(cached?: InfiniteData<HistoryPage, string | null>): Traversal {
+  return {
+    ids: new Set(cached?.pages.flatMap(({ scans }) => scans.map(({ scanId }) => scanId))),
+    cursors: new Set(cached?.pageParams),
+  };
+}
 
 export function validateHistoryPage<T extends HistoryPage>(
   page: T,
@@ -19,13 +28,7 @@ export function validateHistoryPage<T extends HistoryPage>(
   signal.throwIfAborted();
   // An infinite refetch shares one signal across its fresh pages. Only a separate
   // "load more" request starts from the previously accepted pages.
-  const traversal =
-    cursor === null
-      ? { ids: new Set<string>(), cursors: new Set<string | null>() }
-      : (traversals.get(signal) ?? {
-          ids: new Set(cached?.pages.flatMap(({ scans }) => scans.map(({ scanId }) => scanId))),
-          cursors: new Set(cached?.pageParams),
-        });
+  const traversal = cursor === null ? startTraversal() : (traversals.get(signal) ?? startTraversal(cached));
 
   if (
     traversal.cursors.has(cursor) ||
@@ -56,10 +59,7 @@ function canRefresh(error: unknown) {
   return error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
 }
 
-export function activeHistoryInterval(
-  { state }: { state: { data?: InfiniteData<HistoryPage>; error: unknown } },
-  previous?: InfiniteData<HistoryPage>,
-) {
+export function activeHistoryInterval({ state }: HistoryQuery, previous?: InfiniteData<HistoryPage>) {
   const hasActiveScan = (state.data ?? previous)?.pages.some(({ scans }) =>
     scans.some(({ state }) => state === 'queued' || state === 'running'),
   );
@@ -67,10 +67,6 @@ export function activeHistoryInterval(
   return canRefresh(state.error) && hasActiveScan ? 10_000 : false;
 }
 
-export function refreshHistoryOnReturn({
-  state,
-}: {
-  state: { data?: InfiniteData<HistoryPage>; error: unknown };
-}): 'always' | false {
+export function refreshHistoryOnReturn({ state }: HistoryQuery): 'always' | false {
   return state.data && canRefresh(state.error) ? 'always' : false;
 }

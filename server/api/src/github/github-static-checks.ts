@@ -3,19 +3,16 @@ import { TextDecoder } from 'node:util';
 
 import type { GitHubStaticCoverage, GitHubStaticFinding, GitHubStaticResult } from './github-report.js';
 
-export const GITHUB_STATIC_RULE_DESCRIPTIONS = Object.freeze({
-  'dockerfile-root-user': 'A Dockerfile USER instruction explicitly selects root or UID 0.',
-  'compose-privileged': 'A Compose service directly declares privileged: true.',
-  'github-token-format': 'A string matches a supported GitHub token format.',
-  'stripe-secret-key-format': 'A string matches a Stripe live secret-key format.',
-  'private-key-format': 'A private-key header is followed by a Base64-shaped line.',
-});
+import {
+  inspectDockerfile,
+  inspectCompose,
+  inspectSecrets,
+  type FileInspector,
+  type RuleId,
+} from './github-static-rules.js';
+export { GITHUB_STATIC_RULE_DESCRIPTIONS } from './github-static-rules.js';
 
 export type GitHubSourceFile = Readonly<{ path: string; bytes: Buffer }>;
-type RuleId = keyof typeof GITHUB_STATIC_RULE_DESCRIPTIONS;
-type RecordMatch = (ruleId: RuleId, line: number) => void;
-// False means the file is outside the checker's supported syntax; discard any tentative matches.
-type FileInspector = (lines: readonly string[], record: RecordMatch) => boolean;
 type CheckPolicy = {
   files: number;
   fileBytes: number;
@@ -136,29 +133,18 @@ function inspectSection(files: readonly GitHubSourceFile[], policy: CheckPolicy)
   }
 }
 
-function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPolicy): DetailedStaticResult {
+function selectCandidates(
+  files: readonly GitHubSourceFile[],
+  policy: CheckPolicy,
+  coverage: GitHubStaticCoverage,
+) {
   const candidates: InspectionCandidate[] = [];
-  const findings: GitHubStaticFinding[] = [];
-  const coverage: GitHubStaticCoverage = {
-    inScope: 0,
-    outOfScope: 0,
-    invalidName: 0,
-    tooLarge: 0,
-    fileLimit: 0,
-    totalBytesLimit: 0,
-    unsupportedFormat: 0,
-    archiveOmitted: 0,
-  };
   let candidateBytes = 0;
-  let limited = false;
-  let skippedUnsupported = false;
-  let findingsComplete = true;
 
   for (const file of files) {
     const name = relativeFileName(file.path);
 
     if (name === undefined) {
-      skippedUnsupported = true;
       coverage.invalidName += 1;
       continue;
     }
@@ -166,10 +152,6 @@ function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPo
     const inspect = policy.selectInspector(name);
 
     if (inspect === undefined) {
-      if (policy.unknownTypesAffectCoverage) {
-        skippedUnsupported = true;
-      }
-
       coverage.outOfScope += 1;
       continue;
     }
@@ -178,7 +160,6 @@ function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPo
     const bytes = file.bytes;
 
     if (bytes.length > policy.fileBytes) {
-      limited = true;
       coverage.tooLarge += 1;
       continue;
     }
@@ -201,44 +182,84 @@ function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPo
     );
   }
 
+  return candidates;
+}
+
+function inspectCandidate({ bytes, inspect }: InspectionCandidate, remaining: number) {
+  const lines = readTextLines(bytes);
+
+  if (lines === null) {
+    return null;
+  }
+
+  const matches: { ruleId: RuleId; line: number }[] = [];
+  const inspected = inspect(lines, (ruleId, line) => {
+    // Keep at most one extra match to distinguish an exact cap from omitted findings.
+    if (matches.length <= remaining) {
+      matches.push({ ruleId, line });
+    }
+  });
+
+  return inspected ? matches : null;
+}
+
+function sectionOutcome(
+  policy: CheckPolicy,
+  coverage: GitHubStaticCoverage,
+  inspectedFiles: number,
+  findingsComplete: boolean,
+): GitHubStaticResult['outcome'] {
+  if (!findingsComplete || coverage.tooLarge || coverage.fileLimit || coverage.totalBytesLimit) {
+    return 'partial';
+  }
+
+  if (inspectedFiles === 0) {
+    return 'unsupported';
+  }
+
+  const skipped =
+    coverage.invalidName ||
+    coverage.unsupportedFormat ||
+    (policy.unknownTypesAffectCoverage && coverage.outOfScope);
+
+  return skipped ? 'partial' : 'checked';
+}
+
+function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPolicy): DetailedStaticResult {
+  const coverage: GitHubStaticCoverage = {
+    inScope: 0,
+    outOfScope: 0,
+    invalidName: 0,
+    tooLarge: 0,
+    fileLimit: 0,
+    totalBytesLimit: 0,
+    unsupportedFormat: 0,
+    archiveOmitted: 0,
+  };
+  const candidates = selectCandidates(files, policy, coverage);
+  const findings: GitHubStaticFinding[] = [];
+  let findingsComplete = true;
   let attempts = 0;
   let bytesRemaining = policy.totalBytes;
   let inspectedFiles = 0;
-  for (const [index, { path, bytes, inspect }] of candidates.entries()) {
+  for (const [index, candidate] of candidates.entries()) {
     if (attempts === policy.files) {
-      limited = true;
       coverage.fileLimit += candidates.length - index;
       break;
     }
 
-    if (bytes.length > bytesRemaining) {
-      limited = true;
+    if (candidate.bytes.length > bytesRemaining) {
       coverage.totalBytesLimit += 1;
       continue;
     }
 
     // Failed decoding and unsupported syntax still consume the attempt's budgets.
     attempts += 1;
-    bytesRemaining -= bytes.length;
-    const lines = readTextLines(bytes);
-
-    if (lines === null) {
-      skippedUnsupported = true;
-      coverage.unsupportedFormat += 1;
-      continue;
-    }
-
+    bytesRemaining -= candidate.bytes.length;
     const remaining = policy.findings - findings.length;
-    const matches: { ruleId: RuleId; line: number }[] = [];
-    const inspected = inspect(lines, (ruleId, line) => {
-      // Keep at most one extra match to distinguish an exact cap from omitted findings.
-      if (matches.length <= remaining) {
-        matches.push({ ruleId, line });
-      }
-    });
+    const matches = inspectCandidate(candidate, remaining);
 
-    if (!inspected) {
-      skippedUnsupported = true;
+    if (matches === null) {
       coverage.unsupportedFormat += 1;
       continue;
     }
@@ -246,7 +267,6 @@ function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPo
     inspectedFiles += 1;
 
     if (matches.length > remaining) {
-      limited = true;
       findingsComplete = false;
       matches.pop();
     }
@@ -255,19 +275,13 @@ function inspectBoundedFiles(files: readonly GitHubSourceFile[], policy: CheckPo
       continue;
     }
 
-    const reference = `git-file-${createHash('sha256').update(path).digest('hex')}`;
+    const reference = `git-file-${createHash('sha256').update(candidate.path).digest('hex')}`;
     for (const { ruleId, line } of matches) {
       findings.push({ ruleId, path: reference, line });
     }
   }
 
-  const outcome = limited
-    ? 'partial'
-    : inspectedFiles === 0
-      ? 'unsupported'
-      : skippedUnsupported
-        ? 'partial'
-        : 'checked';
+  const outcome = sectionOutcome(policy, coverage, inspectedFiles, findingsComplete);
 
   return {
     result: { outcome, inspectedFiles, findings },
@@ -309,246 +323,4 @@ function readTextLines(bytes: Buffer): string[] | null {
   } catch {
     return null;
   }
-}
-
-const DOCKER_DIRECTIVE = /^#[ \t]*(escape|syntax)[ \t]*=[ \t]*(.*)$/i;
-const STANDARD_DOCKER_SYNTAX = /^docker\/dockerfile:1(?:\.\d+(?:\.\d+)?)?[ \t]*$/;
-const DOCKER_CONTINUATION = /(^|[^\\])\\[ \t]*$/;
-const DOCKER_INSTRUCTION = /^([a-z]+)[ \t]+(\S.*)$/i;
-const DOCKER_ROOT = /^(?:root|0)(?::[\w.-]+)?[ \t]*$/;
-
-function inspectDockerfile(lines: readonly string[], record: RecordMatch): boolean {
-  const parts: string[] = [];
-  let instructionLine = 0;
-  let hasStage = false;
-
-  for (const [index, raw] of lines.entries()) {
-    if (/[\r\u2028\u2029]/.test(raw)) {
-      return false;
-    }
-
-    const line = raw.replace(/^[ \t]+/, '');
-
-    if (line === '') {
-      continue;
-    }
-
-    if (line.startsWith('#')) {
-      const directive = DOCKER_DIRECTIVE.exec(line);
-
-      if (directive?.[1].toLowerCase() === 'escape' && !/^\\[ \t]*$/.test(directive[2])) {
-        return false;
-      }
-
-      if (directive?.[1].toLowerCase() === 'syntax' && !STANDARD_DOCKER_SYNTAX.test(directive[2])) {
-        return false;
-      }
-
-      continue;
-    }
-
-    const part = parts.length === 0 ? line : raw;
-
-    if (parts.length === 0) {
-      instructionLine = index + 1;
-    }
-
-    const continuation = DOCKER_CONTINUATION.exec(part);
-
-    if (continuation) {
-      parts.push(part.slice(0, continuation.index + continuation[1].length));
-      continue;
-    }
-
-    parts.push(part);
-    const logicalLine = parts.join('');
-    parts.length = 0;
-
-    // Heredoc bodies can contain instructions as literal data. Leave this syntax unsupported.
-    if (logicalLine.includes('<<')) {
-      return false;
-    }
-
-    const instruction = DOCKER_INSTRUCTION.exec(logicalLine);
-
-    if (instruction === null) {
-      return false;
-    }
-
-    const verb = instruction[1].toUpperCase();
-
-    if (verb === 'FROM') {
-      hasStage = true;
-    }
-
-    if (!hasStage && verb !== 'ARG') {
-      return false;
-    }
-
-    if (verb === 'USER' && DOCKER_ROOT.test(instruction[2])) {
-      record('dockerfile-root-user', instructionLine);
-    }
-  }
-
-  return hasStage && parts.length === 0;
-}
-
-type ComposeLevel = { indent: number; parentKey?: string; keys: Set<string> | null };
-const COMPOSE_MAPPING = /^([\w.-]+):(?: +(.*))?$/;
-const COMPOSE_SEQUENCE = /^-(?: +(.*))?$/;
-const COMPOSE_BLOCK_SCALAR = /^[|>][-+]?$/;
-const COMPOSE_QUOTED_SCALAR = /^(?:"[^"\\]*"|'[^']*')$/;
-
-function composeValue(raw: string): string {
-  const comment = raw.startsWith('#') ? 0 : raw.indexOf(' #');
-  let end = comment === -1 ? raw.length : comment;
-  while (end > 0 && raw[end - 1] === ' ') {
-    end -= 1;
-  }
-
-  return raw.slice(0, end);
-}
-
-function supportedComposeValue(value: string): boolean {
-  if (value === '' || value === '[]' || value === '{}') {
-    return true;
-  }
-
-  if (COMPOSE_BLOCK_SCALAR.test(value) || COMPOSE_QUOTED_SCALAR.test(value)) {
-    return true;
-  }
-
-  return /^(?:[A-Za-z0-9_./$+]|-(?=[^ ]))/.test(value) && !/:(?: |$)/.test(value);
-}
-
-// Recognize a block-map subset. Complex syntax is unsupported rather than guessed or resolved.
-function inspectCompose(lines: readonly string[], record: RecordMatch): boolean {
-  const levels: ComposeLevel[] = [{ indent: 0, keys: new Set() }];
-  let parent: { key: string | undefined } | null = null;
-  let blockIndent: number | null = null;
-  let serviceCount = 0;
-
-  for (const [index, raw] of lines.entries()) {
-    const line = raw.replace(/^ +/, '');
-
-    if (line === '' || line.startsWith('#')) {
-      continue;
-    }
-
-    const indent = raw.length - line.length;
-
-    if (blockIndent !== null && indent > blockIndent) {
-      continue;
-    }
-
-    blockIndent = null;
-
-    if (/[\t\r\u2028\u2029]/.test(line)) {
-      return false;
-    }
-
-    const mapping = COMPOSE_MAPPING.exec(line);
-    const sequence = mapping === null ? COMPOSE_SEQUENCE.exec(line) : null;
-
-    if (mapping === null && sequence === null) {
-      return false;
-    }
-
-    const key = mapping?.[1];
-    const value = composeValue(mapping?.[2] ?? sequence?.[1] ?? '');
-
-    if (!supportedComposeValue(value)) {
-      return false;
-    }
-
-    let level = levels[levels.length - 1];
-
-    if (indent > level.indent) {
-      if (parent === null) {
-        return false;
-      }
-
-      level = { indent, parentKey: parent.key, keys: key === undefined ? null : new Set() };
-      levels.push(level);
-    } else {
-      while (indent < level.indent) {
-        levels.pop();
-        level = levels[levels.length - 1];
-      }
-
-      if (indent !== level.indent) {
-        return false;
-      }
-    }
-
-    if (key === undefined) {
-      if (level.keys !== null) {
-        return false;
-      }
-    } else {
-      if (level.keys === null || level.keys.has(key)) {
-        return false;
-      }
-
-      level.keys.add(key);
-    }
-
-    parent = value === '' ? { key } : null;
-
-    if (COMPOSE_BLOCK_SCALAR.test(value)) {
-      blockIndent = indent;
-    }
-
-    if (levels.length === 1 && key === 'services' && value !== '') {
-      return false;
-    }
-
-    if (levels[1]?.parentKey !== 'services') {
-      continue;
-    }
-
-    if (levels.length === 2) {
-      if (key === undefined || value !== '') {
-        return false;
-      }
-
-      serviceCount += 1;
-    }
-
-    if (levels.length === 3 && key === 'privileged') {
-      if (value !== 'true' && value !== 'false') {
-        return false;
-      }
-
-      if (value === 'true') {
-        record('compose-privileged', index + 1);
-      }
-    }
-  }
-
-  return serviceCount > 0;
-}
-
-const GITHUB_TOKEN =
-  /(?:^|[^A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})(?![A-Za-z0-9_])/;
-const STRIPE_SECRET_KEY = /(?:^|[^A-Za-z0-9_])sk_live_[A-Za-z0-9]{24,99}(?![A-Za-z0-9_])/;
-const PRIVATE_KEY_HEADER = /^[ \t]*-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----[ \t]*$/;
-const PRIVATE_KEY_BODY = /^[ \t]*[A-Za-z0-9+/]{32,100}={0,2}[ \t]*$/;
-
-function inspectSecrets(lines: readonly string[], record: RecordMatch): boolean {
-  for (const [index, line] of lines.entries()) {
-    if (GITHUB_TOKEN.test(line)) {
-      record('github-token-format', index + 1);
-    }
-
-    if (STRIPE_SECRET_KEY.test(line)) {
-      record('stripe-secret-key-format', index + 1);
-    }
-
-    if (PRIVATE_KEY_HEADER.test(line) && PRIVATE_KEY_BODY.test(lines[index + 1] ?? '')) {
-      record('private-key-format', index + 1);
-    }
-  }
-
-  return true;
 }

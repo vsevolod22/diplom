@@ -34,53 +34,30 @@ const identifier = (value: unknown, max: number): value is string =>
   value.length <= max &&
   /^[A-Za-z0-9@][A-Za-z0-9@._+/-]*$/.test(value);
 
-function publicPackageIdentity(
-  purl: string,
-  name: string,
-  version: string,
-  os: ReturnType<typeof publicOs>,
-  group?: unknown,
-): { ecosystem: PackageEcosystem; distro?: string; name?: string } {
-  const match = /^pkg:([a-z]+)\/([^?#]+)@([^/?#]+)(?:\?([^#]+))?$/.exec(purl);
+type Bom = Record<string, unknown> & {
+  metadata: { component: Record<string, unknown> };
+  components: unknown[];
+};
+type PackageIdentity = { ecosystem: PackageEcosystem; distro?: string; name?: string };
+type DependencyRefs = Map<string, number>;
+type PublicOS = ReturnType<typeof publicOs>;
 
-  if (!match || !os) {
-    throw new Error('Invalid public SBOM identity');
-  }
-
-  const ecosystem = match[1] === 'golang' ? 'gomod' : match[1];
-
-  if (!(PUBLIC_ECOSYSTEMS as readonly string[]).includes(ecosystem)) {
-    throw new Error('Unsupported SBOM ecosystem');
-  }
-
-  const kind = ecosystem as PackageEcosystem;
-  let path: string, encodedVersion: string;
+function decodePackage(match: RegExpExecArray, message: string) {
   try {
-    path = decodeURIComponent(match[2]);
-    encodedVersion = decodeURIComponent(match[3]);
+    return { path: decodeURIComponent(match[2]), version: decodeURIComponent(match[3]) };
   } catch {
-    throw new Error('Invalid SBOM encoding');
+    throw new Error(message);
   }
-  const osPackage = ['apk', 'deb', 'rpm'].includes(kind);
-  const slash = path.indexOf('/');
-  const namespace = path.slice(0, slash),
-    packageName = path.slice(slash + 1);
-  const normalizedName = kind === 'maven' ? path.replace('/', ':') : osPackage ? packageName : path;
-  const displayName =
-    typeof group === 'string' && ['maven', 'npm', 'composer'].includes(kind)
-      ? `${group}${kind === 'maven' ? ':' : '/'}${name}`
-      : name;
+}
 
-  if (
-    normalizedName !== displayName ||
-    !publicPackageName(displayName, kind) ||
-    !publicPackageVersion(version)
-  ) {
-    throw new Error('Mismatched public SBOM identity');
-  }
-
+function publicQualifiers(
+  query: string | undefined,
+  kind: PackageEcosystem,
+  encodedVersion: string,
+  version: string,
+) {
   const qualifiers = new Map<string, string>();
-  for (const part of match[4]?.split('&') ?? []) {
+  for (const part of query?.split('&') ?? []) {
     const pair = /^([a-z_]+)=([A-Za-z0-9._+-]+)$/.exec(part);
 
     if (!pair || qualifiers.has(pair[1])) {
@@ -101,6 +78,50 @@ function publicPackageIdentity(
   if (identityVersion !== version) {
     throw new Error('Mismatched public SBOM identity');
   }
+
+  return { qualifiers, epoch };
+}
+
+function publicPackageIdentity(
+  purl: string,
+  name: string,
+  version: string,
+  os: PublicOS,
+  group?: unknown,
+): PackageIdentity {
+  const match = /^pkg:([a-z]+)\/([^?#]+)@([^/?#]+)(?:\?([^#]+))?$/.exec(purl);
+
+  if (!match || !os) {
+    throw new Error('Invalid public SBOM identity');
+  }
+
+  const ecosystem = match[1] === 'golang' ? 'gomod' : match[1];
+  const kind = PUBLIC_ECOSYSTEMS.find((candidate) => candidate === ecosystem);
+
+  if (!kind) {
+    throw new Error('Unsupported SBOM ecosystem');
+  }
+
+  const { path, version: encodedVersion } = decodePackage(match, 'Invalid SBOM encoding');
+  const osPackage = ['apk', 'deb', 'rpm'].includes(kind);
+  const slash = path.indexOf('/');
+  const namespace = path.slice(0, slash),
+    packageName = path.slice(slash + 1);
+  const normalizedName = kind === 'maven' ? path.replace('/', ':') : osPackage ? packageName : path;
+  const displayName =
+    typeof group === 'string' && ['maven', 'npm', 'composer'].includes(kind)
+      ? `${group}${kind === 'maven' ? ':' : '/'}${name}`
+      : name;
+
+  if (
+    normalizedName !== displayName ||
+    !publicPackageName(displayName, kind) ||
+    !publicPackageVersion(version)
+  ) {
+    throw new Error('Mismatched public SBOM identity');
+  }
+
+  const { qualifiers, epoch } = publicQualifiers(match[4], kind, encodedVersion, version);
 
   if (osPackage) {
     const architectures = kind === 'deb' ? ['amd64', 'all'] : ['x86_64', 'noarch'];
@@ -139,14 +160,7 @@ function packageIdentity(
     throw new Error('Invalid SBOM package identity');
   }
 
-  let path: string;
-  let purlVersion: string;
-  try {
-    path = decodeURIComponent(match[2]);
-    purlVersion = decodeURIComponent(match[3]);
-  } catch {
-    throw new Error('Invalid SBOM package encoding');
-  }
+  const { path, version: purlVersion } = decodePackage(match, 'Invalid SBOM package encoding');
 
   if (
     purlVersion !== version ||
@@ -178,30 +192,29 @@ function packageIdentity(
 }
 
 function registerDependencyRef(
-  refs: Map<string, number>,
+  refs: DependencyRefs,
   component: Record<string, unknown>,
   index: number,
-): boolean {
+): DependencyRefs | undefined {
   if (!Object.hasOwn(component, 'bom-ref')) {
-    return true;
+    return refs;
   }
 
   const ref = component['bom-ref'];
 
   if (typeof ref !== 'string' || !ref.trim() || refs.has(ref)) {
-    return false;
+    return undefined;
   }
 
   refs.set(ref, index);
 
-  return true;
+  return refs;
 }
 
-function hasAmbiguousRefs(bom: Record<string, unknown>, refs: Map<string, number>): boolean {
-  // Do not resolve refs from nested/unsupported nodes, but do detect collisions with them.
+// Include arrays and nested data properties without invoking accessors or following cycles.
+function* nestedObjects(bom: Record<string, unknown>) {
   const pending: object[] = [bom];
   const visited = new WeakSet<object>();
-  const seen = new Set<string>();
   while (pending.length) {
     const node = pending.pop()!;
 
@@ -210,15 +223,7 @@ function hasAmbiguousRefs(bom: Record<string, unknown>, refs: Map<string, number
     }
 
     visited.add(node);
-    const ref = Object.getOwnPropertyDescriptor(node, 'bom-ref')?.value;
-
-    if (typeof ref === 'string' && refs.has(ref)) {
-      if (seen.has(ref)) {
-        return true;
-      }
-
-      seen.add(ref);
-    }
+    yield node;
 
     for (const field of Object.values(Object.getOwnPropertyDescriptors(node))) {
       if ('value' in field && field.value && typeof field.value === 'object') {
@@ -226,13 +231,59 @@ function hasAmbiguousRefs(bom: Record<string, unknown>, refs: Map<string, number
       }
     }
   }
+}
+
+function hasAmbiguousRefs(bom: Record<string, unknown>, refs: DependencyRefs): boolean {
+  // Nested nodes can invalidate a known reference but never provide an edge endpoint.
+  const seen = new Set<string>();
+  for (const node of nestedObjects(bom)) {
+    const ref: unknown = Object.getOwnPropertyDescriptor(node, 'bom-ref')?.value;
+
+    if (typeof ref !== 'string' || !refs.has(ref)) {
+      continue;
+    }
+
+    if (seen.has(ref)) {
+      return true;
+    }
+
+    seen.add(ref);
+  }
 
   return false;
 }
 
+function appendDependencyTargets(
+  row: Record<string, unknown>,
+  from: number,
+  refs: DependencyRefs,
+  edges: SbomDependencyGraph['edges'],
+): boolean {
+  // CycloneDX can omit dependsOn for a leaf. Other fields are not edges.
+  if (!Object.hasOwn(row, 'dependsOn')) {
+    return true;
+  }
+
+  if (!Array.isArray(row.dependsOn) || row.dependsOn.length > MAX_SBOM_DEPENDENCY_EDGES - edges.length) {
+    return false;
+  }
+
+  for (const ref of row.dependsOn) {
+    const to = typeof ref === 'string' ? refs.get(ref) : undefined;
+
+    if (to === undefined) {
+      return false;
+    }
+
+    edges.push([from, to]);
+  }
+
+  return true;
+}
+
 function parseDependencyGraph(
   bom: Record<string, unknown>,
-  refs: Map<string, number>,
+  refs: DependencyRefs,
   componentCount: number,
 ): SbomDependencyGraph | undefined {
   const rows = bom.dependencies;
@@ -256,41 +307,24 @@ function parseDependencyGraph(
 
     sources.add(from);
 
-    // CycloneDX can omit dependsOn for a leaf. Other fields are not edges.
-    if (!Object.hasOwn(row, 'dependsOn')) {
-      continue;
-    }
-
-    if (!Array.isArray(row.dependsOn) || row.dependsOn.length > MAX_SBOM_DEPENDENCY_EDGES - edges.length) {
+    if (!appendDependencyTargets(row, from, refs, edges)) {
       return undefined;
-    }
-
-    for (const ref of row.dependsOn) {
-      const to = typeof ref === 'string' ? refs.get(ref) : undefined;
-
-      if (to === undefined) {
-        return undefined;
-      }
-
-      edges.push([from, to]);
     }
   }
   edges.sort(([fromA, toA], [fromB, toB]) => fromA - fromB || toA - toB);
-  const graph = { version: 1, edges } as const;
+  const graph: SbomDependencyGraph = { version: 1, edges };
 
   return isSbomDependencyGraph(graph, componentCount) && !hasAmbiguousRefs(bom, refs) ? graph : undefined;
 }
 
 export class MissingPackageInventory extends Error {}
 
-export function parseImageSbom(
+function assertBoundBom(
   value: unknown,
   image: string,
   platform: string,
   binding?: ArchiveBinding,
-): ImageSbom {
-  const publicImage = !!binding && isPublicReceipt(binding.receipt);
-
+): asserts value is Bom {
   if (binding) {
     validateArchiveSbom(value, binding);
 
@@ -317,79 +351,87 @@ export function parseImageSbom(
   ) {
     throw new Error('Invalid or unbound SBOM');
   }
+}
 
-  // A bound, empty CycloneDX document is not a scanner crash or evidence
-  // that the image contains no software. Missing/malformed arrays still fail.
-  if (publicImage && value.components.length === 0) {
-    throw new MissingPackageInventory();
+// Actual CycloneDX OS components are not ordered ahead of libraries.
+function findPublicOs(items: unknown[]): PublicOS {
+  const osItems = items.filter((entry) => object(entry) && entry.type === 'operating-system');
+
+  return osItems.length === 1 && object(osItems[0])
+    ? publicOs({ Family: osItems[0].name, Name: osItems[0].version })
+    : undefined;
+}
+
+function validOs(
+  item: Record<string, unknown>,
+  publicImage: boolean,
+): item is Record<string, unknown> & ImageSbom['os'] {
+  return publicImage
+    ? !!publicOs({ Family: item.name, Name: item.version })
+    : item.name === 'alpine' && identifier(item.version, 80);
+}
+
+function assertLibrary(
+  item: Record<string, unknown>,
+  publicImage: boolean,
+): asserts item is Record<string, unknown> & { name: string; version: string; purl: string } {
+  if (
+    item.type !== 'library' ||
+    (publicImage
+      ? typeof item.name !== 'string' || !publicPackageVersion(item.version)
+      : !identifier(item.name, 128) || !identifier(item.version, 80)) ||
+    typeof item.purl !== 'string' ||
+    item.purl.length > 512
+  ) {
+    throw new Error('Invalid SBOM package');
   }
+}
 
+function readLibrary(item: Record<string, unknown>, publicImage: boolean, publicOS: PublicOS) {
+  assertLibrary(item, publicImage);
+  const identity: PackageIdentity = publicImage
+    ? publicPackageIdentity(item.purl, item.name, item.version, publicOS, item.group)
+    : packageIdentity(item.purl, item.name, item.version);
+
+  const component: SbomComponent = {
+    ecosystem: identity.ecosystem,
+    name: identity.name ?? item.name,
+    version: item.version,
+  };
+
+  return { component, distro: identity.distro };
+}
+
+function collectInventory(value: Bom, publicImage: boolean) {
   let os: ImageSbom['os'] | undefined;
   const components: SbomComponent[] = [];
   const seen = new Set<string>();
   const distros: string[] = [];
   let refs = publicImage && Object.hasOwn(value, 'dependencies') ? new Map<string, number>() : undefined;
 
-  if (refs && !registerDependencyRef(refs, value.metadata.component, -1)) {
-    refs = undefined;
-  }
-
-  // Actual CycloneDX OS components are not ordered ahead of libraries.
-  const osItems = publicImage
-    ? value.components.filter((entry) => object(entry) && entry.type === 'operating-system')
-    : [];
-  const publicOS =
-    osItems.length === 1 && object(osItems[0])
-      ? publicOs({ Family: osItems[0].name, Name: osItems[0].version })
-      : undefined;
-  for (const item of value.components as unknown[]) {
+  refs = refs && registerDependencyRef(refs, value.metadata.component, -1);
+  const publicOS = publicImage ? findPublicOs(value.components) : undefined;
+  for (const item of value.components) {
     if (!object(item)) {
       throw new Error('Invalid SBOM component');
     }
 
     if (item.type === 'operating-system') {
-      if (
-        os ||
-        (publicImage
-          ? !publicOs({ Family: item.name, Name: item.version })
-          : item.name !== 'alpine' || !identifier(item.version, 80))
-      ) {
+      if (os || !validOs(item, publicImage)) {
         throw new Error('Invalid SBOM OS');
       }
 
-      os = { name: item.name as string, version: item.version as string };
-
-      if (refs && !registerDependencyRef(refs, item, -2)) {
-        refs = undefined;
-      }
-
+      os = { name: item.name, version: item.version };
+      refs = refs && registerDependencyRef(refs, item, -2);
       continue;
     }
 
-    if (
-      item.type !== 'library' ||
-      (publicImage
-        ? typeof item.name !== 'string' || !publicPackageVersion(item.version)
-        : !identifier(item.name, 128) || !identifier(item.version, 80)) ||
-      typeof item.purl !== 'string' ||
-      item.purl.length > 512
-    ) {
-      throw new Error('Invalid SBOM package');
+    const { component, distro } = readLibrary(item, publicImage, publicOS);
+
+    if (distro) {
+      distros.push(distro);
     }
 
-    const identity: { ecosystem: PackageEcosystem; distro?: string; name?: string } = publicImage
-      ? publicPackageIdentity(item.purl, item.name as string, item.version as string, publicOS, item.group)
-      : packageIdentity(item.purl, item.name as string, item.version as string);
-
-    if (identity.distro) {
-      distros.push(identity.distro);
-    }
-
-    const component: SbomComponent = {
-      ecosystem: identity.ecosystem,
-      name: identity.name ?? (item.name as string),
-      version: item.version as string,
-    };
     const key = JSON.stringify(component);
 
     if (seen.has(key)) {
@@ -398,10 +440,7 @@ export function parseImageSbom(
       continue;
     }
 
-    if (refs && !registerDependencyRef(refs, item, components.length)) {
-      refs = undefined;
-    }
-
+    refs = refs && registerDependencyRef(refs, item, components.length);
     seen.add(key);
     components.push(component);
   }
@@ -410,6 +449,26 @@ export function parseImageSbom(
     throw new Error('No verified SBOM packages');
   }
 
+  return { os, components, refs };
+}
+
+export function parseImageSbom(
+  value: unknown,
+  image: string,
+  platform: string,
+  binding?: ArchiveBinding,
+): ImageSbom {
+  const publicImage = !!binding && isPublicReceipt(binding.receipt);
+
+  assertBoundBom(value, image, platform, binding);
+
+  // A bound, empty CycloneDX document is not a scanner crash or evidence
+  // that the image contains no software. Missing/malformed arrays still fail.
+  if (publicImage && value.components.length === 0) {
+    throw new MissingPackageInventory();
+  }
+
+  const { os, components, refs } = collectInventory(value, publicImage);
   const dependencyGraph = refs && parseDependencyGraph(value, refs, components.length);
 
   return { image, platform: 'linux/amd64', os, components, ...(dependencyGraph ? { dependencyGraph } : {}) };

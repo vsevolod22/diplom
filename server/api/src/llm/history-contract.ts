@@ -342,6 +342,190 @@ export function validateChatReply(value: unknown, report: ReportContext, require
 
   return { ...reportBinding(report), kind: 'hypothesis', text, sources };
 }
+
+const bindingKeys = ['scanId', 'digest', 'platform', 'reportVersion'];
+const turnKeys = [
+  'id',
+  'mutationId',
+  'state',
+  'question',
+  'report',
+  'createdAt',
+  'inputHash',
+  'consentPolicyVersion',
+  'requestHash',
+];
+const pendingKeys = [
+  'id',
+  'sessionId',
+  'generation',
+  'accessIncarnation',
+  'policyVersion',
+  'deadline',
+  'requestHash',
+];
+
+function validHistoryBinding(b: unknown): b is ReportBinding {
+  return (
+    object(b) &&
+    exact(b, bindingKeys) &&
+    isId(b.scanId) &&
+    typeof b.digest === 'string' &&
+    /^sha256:[a-f0-9]{64}$/.test(b.digest) &&
+    (b.platform === 'linux/amd64' || b.platform === 'source') &&
+    typeof b.reportVersion === 'string' &&
+    /^[a-f0-9]{64}$/.test(b.reportVersion)
+  );
+}
+
+function validHistorySource(source: unknown, report: ReportBinding) {
+  return (
+    object(source) &&
+    exact(source, [...bindingKeys, 'finding']) &&
+    validHistoryBinding({
+      scanId: source.scanId,
+      digest: source.digest,
+      platform: source.platform,
+      reportVersion: source.reportVersion,
+    }) &&
+    safeHistoryFinding(source.finding) &&
+    Object.entries(report).every(([key, v]) => source[key] === v) &&
+    bytes(source) <= HISTORY.citationBytes
+  );
+}
+
+type StoredEntry = Record<string, unknown> & { report: ReportBinding };
+type CheckSources = (sources: unknown, report: ReportBinding) => boolean;
+
+function validateCompletedTurn(entry: StoredEntry, sources: CheckSources) {
+  if (
+    !exact(entry.reply, [...bindingKeys, 'kind', 'text', 'sources']) ||
+    entry.reply.kind !== 'hypothesis' ||
+    !Array.isArray(entry.reply.sources) ||
+    !entry.reply.sources.length ||
+    !sources(entry.reply.sources, entry.report) ||
+    !Object.entries(entry.report).every(
+      ([k, v]) => entry.reply && (entry.reply as Record<string, unknown>)[k] === v,
+    )
+  ) {
+    return historyUnavailable();
+  }
+
+  if (entry.usage !== undefined && !validChatReceipt(entry.usage)) {
+    return historyUnavailable();
+  }
+
+  try {
+    cleanText(entry.reply.text, HISTORY.replyBytes);
+  } catch {
+    return historyUnavailable();
+  }
+}
+
+function validateStoredTurn(entry: StoredEntry, sources: CheckSources) {
+  const keys =
+    entry.state === 'completed'
+      ? [...turnKeys, 'reply', ...(entry.usage !== undefined ? ['usage'] : [])]
+      : turnKeys;
+
+  if (
+    !exact(entry, keys) ||
+    ![entry.inputHash, entry.consentPolicyVersion, entry.requestHash].every(
+      (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
+    ) ||
+    !['pending', 'completed', 'failed', 'cancelled', 'interrupted'].includes(String(entry.state)) ||
+    !Number.isSafeInteger(entry.createdAt) ||
+    (entry.createdAt as number) < 0
+  ) {
+    return historyUnavailable();
+  }
+
+  if (entry.state === 'completed') {
+    validateCompletedTurn(entry, sources);
+  } else if (entry.reply !== undefined || entry.usage !== undefined) {
+    return historyUnavailable();
+  }
+}
+
+function validateEntryIdentity(
+  entry: unknown,
+  ids: Set<string>,
+  mutationIds: Set<string>,
+): asserts entry is StoredEntry {
+  if (
+    !object(entry) ||
+    !isId(entry.id) ||
+    !isId(entry.mutationId) ||
+    ids.has(entry.id) ||
+    mutationIds.has(entry.mutationId) ||
+    !validHistoryBinding(entry.report)
+  ) {
+    return historyUnavailable();
+  }
+
+  ids.add(entry.id);
+  mutationIds.add(entry.mutationId);
+}
+
+function validateHistoryEntries(entries: unknown[]) {
+  const mutationIds = new Set<string>();
+  const ids = new Set<string>();
+  let refs = 0;
+  const sources: CheckSources = (s, report) =>
+    Array.isArray(s) &&
+    chatSourcesWithinBudget(s) &&
+    new Set(s.map((source) => (object(source) && object(source.finding) ? source.finding.findingId : null)))
+      .size === s.length &&
+    s.every((source) => {
+      refs++;
+
+      return validHistorySource(source, report);
+    });
+
+  for (const entry of entries) {
+    validateEntryIdentity(entry, ids, mutationIds);
+
+    try {
+      if ('question' in entry) {
+        cleanQuestion(entry.question);
+      } else {
+        cleanText(entry.text);
+      }
+    } catch {
+      return historyUnavailable();
+    }
+
+    if ('question' in entry) {
+      validateStoredTurn(entry, sources);
+    } else if (
+      !exact(entry, ['id', 'mutationId', 'kind', 'text', 'report', 'sources']) ||
+      entry.kind !== 'user-decision' ||
+      !sources(entry.sources, entry.report)
+    ) {
+      return historyUnavailable();
+    }
+  }
+
+  // Corrupt entries take precedence over the aggregate reference limit.
+  if (refs > HISTORY.references) {
+    return historyCapacity();
+  }
+}
+
+function invalidPendingMetadata(p: Record<string, unknown>) {
+  return (
+    !/^[a-f0-9]{32}$/.test(String(p.sessionId)) ||
+    !Number.isSafeInteger(p.generation) ||
+    (p.generation as number) <= 0 ||
+    !Number.isSafeInteger(p.deadline) ||
+    (p.deadline as number) < 0 ||
+    !/^[a-f0-9]{32}$/.test(String(p.accessIncarnation)) ||
+    !/^[a-f0-9]{64}$/.test(String(p.policyVersion)) ||
+    !/^[a-f0-9]{64}$/.test(String(p.requestHash)) ||
+    (p.reservation !== undefined && !isId(p.reservation))
+  );
+}
+
 export function validateHead(value: unknown): asserts value is HistoryHead {
   if (
     !exact(value, ['epoch', 'revision', 'turns', 'decisions', 'pending']) ||
@@ -357,174 +541,16 @@ export function validateHead(value: unknown): asserts value is HistoryHead {
     return historyUnavailable();
   }
 
-  const mutationIds = new Set<string>(),
-    ids = new Set<string>();
-  let refs = 0;
-  const binding = (b: unknown) =>
-    object(b) &&
-    exact(b, ['scanId', 'digest', 'platform', 'reportVersion']) &&
-    isId(b.scanId) &&
-    typeof b.digest === 'string' &&
-    /^sha256:[a-f0-9]{64}$/.test(b.digest) &&
-    (b.platform === 'linux/amd64' || b.platform === 'source') &&
-    typeof b.reportVersion === 'string' &&
-    /^[a-f0-9]{64}$/.test(b.reportVersion);
-  const sources = (s: unknown, report: ReportBinding): boolean =>
-    Array.isArray(s) &&
-    chatSourcesWithinBudget(s) &&
-    new Set(s.map((source) => (object(source) && object(source.finding) ? source.finding.findingId : null)))
-      .size === s.length &&
-    s.every((source) => {
-      refs++;
-
-      return (
-        object(source) &&
-        exact(source, ['scanId', 'digest', 'platform', 'reportVersion', 'finding']) &&
-        binding({
-          scanId: source.scanId,
-          digest: source.digest,
-          platform: source.platform,
-          reportVersion: source.reportVersion,
-        }) &&
-        safeHistoryFinding(source.finding) &&
-        Object.entries(report).every(([key, v]) => source[key] === v) &&
-        bytes(source) <= HISTORY.citationBytes
-      );
-    });
-  for (const entry of [...value.turns, ...value.decisions]) {
-    if (
-      !object(entry) ||
-      !isId(entry.id) ||
-      !isId(entry.mutationId) ||
-      ids.has(entry.id) ||
-      mutationIds.has(entry.mutationId) ||
-      !binding(entry.report)
-    ) {
-      return historyUnavailable();
-    }
-
-    ids.add(entry.id);
-    mutationIds.add(entry.mutationId);
-    try {
-      if ('question' in entry) {
-        cleanQuestion(entry.question);
-      } else {
-        cleanText(entry.text);
-      }
-    } catch {
-      return historyUnavailable();
-    }
-
-    if ('question' in entry) {
-      const completedKeys = [
-        'id',
-        'mutationId',
-        'state',
-        'question',
-        'report',
-        'createdAt',
-        'inputHash',
-        'consentPolicyVersion',
-        'requestHash',
-        'reply',
-      ];
-
-      if (
-        !exact(
-          entry,
-          entry.state === 'completed'
-            ? [...completedKeys, ...(entry.usage !== undefined ? ['usage'] : [])]
-            : [
-                'id',
-                'mutationId',
-                'state',
-                'question',
-                'report',
-                'createdAt',
-                'inputHash',
-                'consentPolicyVersion',
-                'requestHash',
-              ],
-        ) ||
-        ![entry.inputHash, entry.consentPolicyVersion, entry.requestHash].every(
-          (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
-        ) ||
-        !['pending', 'completed', 'failed', 'cancelled', 'interrupted'].includes(String(entry.state)) ||
-        !Number.isSafeInteger(entry.createdAt) ||
-        (entry.createdAt as number) < 0
-      ) {
-        return historyUnavailable();
-      }
-
-      if (entry.state === 'completed') {
-        if (
-          !exact(entry.reply, ['scanId', 'digest', 'platform', 'reportVersion', 'kind', 'text', 'sources']) ||
-          entry.reply.kind !== 'hypothesis' ||
-          !Array.isArray(entry.reply.sources) ||
-          !entry.reply.sources.length ||
-          !sources(entry.reply.sources, entry.report as ReportBinding) ||
-          !Object.entries(entry.report as ReportBinding).every(
-            ([k, v]) => entry.reply && (entry.reply as Record<string, unknown>)[k] === v,
-          )
-        ) {
-          return historyUnavailable();
-        }
-
-        if (entry.usage !== undefined && !validChatReceipt(entry.usage)) {
-          return historyUnavailable();
-        }
-
-        try {
-          cleanText(entry.reply.text, HISTORY.replyBytes);
-        } catch {
-          return historyUnavailable();
-        }
-      } else if (entry.reply !== undefined || entry.usage !== undefined) {
-        return historyUnavailable();
-      }
-    } else if (
-      !exact(entry, ['id', 'mutationId', 'kind', 'text', 'report', 'sources']) ||
-      entry.kind !== 'user-decision' ||
-      !sources(entry.sources, entry.report as ReportBinding)
-    ) {
-      return historyUnavailable();
-    }
-  }
-
-  if (refs > HISTORY.references) {
-    return historyCapacity();
-  }
+  validateHistoryEntries([...value.turns, ...value.decisions]);
 
   const p = value.pending;
 
   if (
     p !== null &&
-    (!exact(
-      p,
-      p.reservation === undefined
-        ? ['id', 'sessionId', 'generation', 'accessIncarnation', 'policyVersion', 'deadline', 'requestHash']
-        : [
-            'id',
-            'sessionId',
-            'generation',
-            'accessIncarnation',
-            'policyVersion',
-            'deadline',
-            'requestHash',
-            'reservation',
-          ],
-    ) ||
+    (!exact(p, p.reservation === undefined ? pendingKeys : [...pendingKeys, 'reservation']) ||
       !isId(p.id) ||
       !value.turns.some((t) => t.id === p.id && t.state === 'pending') ||
-      !/^[a-f0-9]{32}$/.test(String(p.sessionId)) ||
-      !Number.isSafeInteger(p.generation) ||
-      (p.generation as number) <= 0 ||
-      !Number.isSafeInteger(p.deadline) ||
-      (p.deadline as number) < 0 ||
-      !/^[a-f0-9]{32}$/.test(String(p.accessIncarnation)) ||
-      !/^[a-f0-9]{64}$/.test(String(p.policyVersion)) ||
-      !/^[a-f0-9]{64}$/.test(String(p.requestHash)) ||
-      (p.reservation !== undefined && !isId(p.reservation)))
+      invalidPendingMetadata(p))
   ) {
     return historyUnavailable();
   }

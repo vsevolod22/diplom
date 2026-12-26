@@ -113,6 +113,15 @@ const diagnostics = new WeakMap<object, FailureDiagnostic>();
 const groundingDiagnostics = new WeakMap<object, GroundingDiagnostic>();
 const languageDiagnostics = new WeakMap<object, LanguageDiagnostic>();
 const chatContentDiagnostics = new WeakMap<object, ChatContentPredicate>();
+
+function readDiagnostic<T>(store: WeakMap<object, T>, value: unknown): T | undefined {
+  return value !== null && typeof value === 'object' ? store.get(value) : undefined;
+}
+
+function validParagraphIndex(index: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index <= 11;
+}
+
 export function diagnose<T extends object>(target: T, phase: FailurePhase, reason: FailureReason): T {
   if (!diagnostics.has(target) && FAILURE_PHASES.includes(phase) && FAILURE_REASONS.includes(reason)) {
     diagnostics.set(target, Object.freeze({ phase, reason }));
@@ -121,7 +130,7 @@ export function diagnose<T extends object>(target: T, phase: FailurePhase, reaso
   return target;
 }
 export function diagnostic(value: unknown): FailureDiagnostic | undefined {
-  return value !== null && typeof value === 'object' ? diagnostics.get(value) : undefined;
+  return readDiagnostic(diagnostics, value);
 }
 export function diagnoseGrounding<T extends object>(
   target: T,
@@ -136,7 +145,7 @@ export function diagnoseGrounding<T extends object>(
 
   diagnose(target, 'grounding', 'unknown_identifier');
 
-  if (GROUNDING_PREDICATES.includes(predicate) && Number.isInteger(index) && index >= 0 && index <= 11) {
+  if (GROUNDING_PREDICATES.includes(predicate) && validParagraphIndex(index)) {
     const finite = finiteGroundingWitness(witness);
     groundingDiagnostics.set(
       target,
@@ -147,7 +156,7 @@ export function diagnoseGrounding<T extends object>(
   return target;
 }
 export function groundingDiagnostic(value: unknown): GroundingDiagnostic | undefined {
-  return value !== null && typeof value === 'object' ? groundingDiagnostics.get(value) : undefined;
+  return readDiagnostic(groundingDiagnostics, value);
 }
 export function diagnoseLanguage<T extends object>(
   target: T,
@@ -160,7 +169,7 @@ export function diagnoseLanguage<T extends object>(
 
   diagnose(target, 'language', 'not_russian');
 
-  if (Number.isInteger(index) && index >= 0 && index <= 11) {
+  if (validParagraphIndex(index)) {
     const finite = finiteLanguageRejection(rejection);
 
     if (finite) {
@@ -171,7 +180,7 @@ export function diagnoseLanguage<T extends object>(
   return target;
 }
 export function languageDiagnostic(value: unknown): LanguageDiagnostic | undefined {
-  return value !== null && typeof value === 'object' ? languageDiagnostics.get(value) : undefined;
+  return readDiagnostic(languageDiagnostics, value);
 }
 export function diagnoseChatContent<T extends object>(target: T, predicate: ChatContentPredicate): T {
   if (diagnostics.has(target)) {
@@ -187,7 +196,7 @@ export function diagnoseChatContent<T extends object>(target: T, predicate: Chat
   return target;
 }
 export function chatContentDiagnostic(value: unknown): ChatContentPredicate | undefined {
-  return value !== null && typeof value === 'object' ? chatContentDiagnostics.get(value) : undefined;
+  return readDiagnostic(chatContentDiagnostics, value);
 }
 export function carryDiagnostic<T extends object>(from: unknown, to: T): T {
   const value = diagnostic(from);

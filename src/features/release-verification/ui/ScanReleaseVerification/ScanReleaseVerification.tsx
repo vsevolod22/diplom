@@ -99,18 +99,16 @@ export function ScanReleaseVerification({
   );
 }
 
-function ReleaseImageLookup({ scans, complete, scope }: HistoryProps) {
-  const id = useId();
-  const [lookup, setLookup] = useHistoryVisitState(scope, 'release-image-lookup', initialImageLookup);
-  const { expanded, input, submission } = lookup;
-  const results = useMemo(
-    () => (submission?.kind === 'lines' ? matchReleaseImages(submission.lines, scans) : null),
-    [submission, scans],
-  );
+function summarizeImages(results: ReturnType<typeof matchReleaseImages>) {
   const counts = { exact: 0, 'other-platform': 0, missing: 0, invalid: 0 };
   const recheckPairs = new Set<string>();
-  for (const result of results ?? []) {
+  let firstError = '';
+  for (const result of results) {
     counts[result.kind]++;
+
+    if (result.kind === 'invalid' && !firstError) {
+      firstError = `Строка ${result.line}: ${lineErrors[result.reason]}`;
+    }
 
     if (result.kind === 'missing' || result.kind === 'other-platform') {
       recheckPairs.add(`${result.image} ${result.platform}`);
@@ -125,13 +123,20 @@ function ReleaseImageLookup({ scans, complete, scope }: HistoryProps) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const firstInvalid = results?.find((row) => row.kind === 'invalid');
-  const error =
-    submission && submission.kind !== 'lines'
-      ? inputErrors[submission.kind]
-      : firstInvalid
-        ? `Строка ${firstInvalid.line}: ${lineErrors[firstInvalid.reason]}`
-        : '';
+
+  return { summary, firstError, recheckText, recheckCount: recheckPairs.size };
+}
+
+function ReleaseImageLookup({ scans, complete, scope }: HistoryProps) {
+  const id = useId();
+  const [lookup, setLookup] = useHistoryVisitState(scope, 'release-image-lookup', initialImageLookup);
+  const { expanded, input, submission } = lookup;
+  const results = useMemo(
+    () => (submission?.kind === 'lines' ? matchReleaseImages(submission.lines, scans) : null),
+    [submission, scans],
+  );
+  const { summary, firstError, recheckText, recheckCount } = summarizeImages(results ?? []);
+  const error = submission && submission.kind !== 'lines' ? inputErrors[submission.kind] : firstError;
 
   function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -236,13 +241,13 @@ function ReleaseImageLookup({ scans, complete, scope }: HistoryProps) {
                 </li>
               ))}
             </ol>
-            {recheckPairs.size > 0 ? (
+            {recheckCount > 0 ? (
               <details className="scan-release-verification__recheck">
-                <summary>Ссылки для повторной проверки ({recheckPairs.size})</summary>
+                <summary>Ссылки для повторной проверки ({recheckCount})</summary>
                 <label htmlFor={`${id}-recheck`}>Образы и платформы для повторной проверки</label>
                 <textarea
                   id={`${id}-recheck`}
-                  rows={Math.min(recheckPairs.size, 4)}
+                  rows={Math.min(recheckCount, 4)}
                   readOnly
                   spellCheck={false}
                   value={recheckText}

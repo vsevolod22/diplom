@@ -1,4 +1,4 @@
-import { ScanAccessError, ScanHttpError, scanResponseError } from './httpScanTransport';
+import { ScanAccessError, ScanHttpError, scanResponseError } from './scanHttpError';
 
 export type ScanWait = {
   until: number;
@@ -61,7 +61,11 @@ export class EligibilityClient {
   }
 
   recordDenial(status: 401 | 403): void {
-    this.accessError = new ScanAccessError(status);
+    this.setAccessError(new ScanAccessError(status));
+  }
+
+  private setAccessError(error: ScanAccessError | null): void {
+    this.accessError = error;
     this.sessionRechecked = false;
   }
 
@@ -87,19 +91,12 @@ export class EligibilityClient {
       throw new Error('Сессия или цель изменилась');
     }
 
-    this.accessError = null;
-    this.sessionRechecked = false;
+    this.setAccessError(null);
 
     return result;
   }
 
-  private async read(
-    imageReference: string,
-    checks: readonly string[],
-    fresh: boolean,
-    consumerCurrent: () => boolean,
-    retryForbidden = false,
-  ): Promise<unknown> {
+  private assertReadAllowed(consumerCurrent: () => boolean, explicitRetry: boolean): void {
     // Cleanup invalidates queued consumers, not the shared active server read.
     if (!consumerCurrent()) {
       throw new DOMException('Проверка больше не нужна', 'AbortError');
@@ -109,8 +106,12 @@ export class EligibilityClient {
       throw new Error('Сессия изменилась');
     }
 
-    if (this.accessError && !(retryForbidden && (this.accessError.status === 403 || this.sessionRechecked))) {
-      throw this.accessError;
+    if (this.accessError) {
+      const canRetry = explicitRetry && (this.accessError.status === 403 || this.sessionRechecked);
+
+      if (!canRetry) {
+        throw this.accessError;
+      }
     }
 
     if (this.wait && this.wait.until > Date.now()) {
@@ -122,7 +123,16 @@ export class EligibilityClient {
         this.wait.reason === 'admission' ? null : this.wait.reason,
       );
     }
+  }
 
+  private async read(
+    imageReference: string,
+    checks: readonly string[],
+    fresh: boolean,
+    consumerCurrent: () => boolean,
+    explicitRetry = false,
+  ): Promise<unknown> {
+    this.assertReadAllowed(consumerCurrent, explicitRetry);
     const key = JSON.stringify([imageReference, checks]);
 
     if (this.flight) {
@@ -133,7 +143,7 @@ export class EligibilityClient {
       // Changed targets serialize too; aborted browser reads may still occupy server work.
       await this.flight.promise.catch(() => undefined);
 
-      return this.read(imageReference, checks, fresh, consumerCurrent, retryForbidden);
+      return this.read(imageReference, checks, fresh, consumerCurrent, explicitRetry);
     }
 
     const controller = new AbortController();
@@ -194,8 +204,7 @@ export class EligibilityClient {
 
       if (!this.retired && this.current()) {
         if (error instanceof ScanAccessError) {
-          this.accessError = error;
-          this.sessionRechecked = false;
+          this.setAccessError(error);
         }
 
         if (error instanceof ScanHttpError && error.status === 429) {

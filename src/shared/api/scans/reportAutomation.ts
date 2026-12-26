@@ -53,45 +53,41 @@ export function allowSummaryAutomation(
     policyVersion: context.policyVersion,
     disclosure: context.disclosure,
   };
-  const moduleApi = moduleApiSummaryConsentSchema.safeParse(grant);
 
-  if (moduleApi.success) {
-    const saved = moduleApiSummaryConsentSchema.safeParse(preferences.moduleApiSummaryConsent);
-
-    return (
-      !preferences.openAiSummaryConsent &&
-      saved.success &&
-      JSON.stringify(saved.data) === JSON.stringify(moduleApi.data)
-    );
-  }
-
-  const paid = openAiSummaryConsentSchema.safeParse(grant);
-
-  if (paid.success) {
-    const saved = openAiSummaryConsentSchema.safeParse(preferences.openAiSummaryConsent);
-
-    return (
-      !preferences.moduleApiSummaryConsent &&
-      saved.success &&
-      JSON.stringify(saved.data) === JSON.stringify(paid.data)
-    );
-  }
-
-  // A paid opt-in is not permission to silently switch back to a different provider.
   return (
-    !preferences.openAiSummaryConsent &&
-    !preferences.moduleApiSummaryConsent &&
-    allowAutomationDisclosure(context.disclosure, 'summary')
+    paidGrantDecision(preferences, grant, 'moduleApiSummaryConsent') ??
+    paidGrantDecision(preferences, grant, 'openAiSummaryConsent') ??
+    (!preferences.openAiSummaryConsent &&
+      !preferences.moduleApiSummaryConsent &&
+      allowAutomationDisclosure(context.disclosure, 'summary'))
   );
 }
 
-/** Exact account disclosure; a new server policy is not new user consent. */
-export function allowAutomationDisclosure(value: unknown, kind: 'summary' | 'translation'): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
+// Only an unrecognized profile permits trying the next schema. A denied grant is final.
+function paidGrantDecision(
+  preferences: ReportPreferences,
+  grant: unknown,
+  field: 'moduleApiSummaryConsent' | 'openAiSummaryConsent',
+): boolean | undefined {
+  const moduleApi = field === 'moduleApiSummaryConsent';
+  const schema = moduleApi ? moduleApiSummaryConsentSchema : openAiSummaryConsentSchema;
+  const requested = schema.safeParse(grant);
+
+  if (!requested.success) {
+    return undefined;
   }
 
-  const v = value as Record<string, unknown>;
+  const saved = schema.safeParse(preferences[field]);
+  const other = moduleApi ? preferences.openAiSummaryConsent : preferences.moduleApiSummaryConsent;
+
+  return !other && saved.success && JSON.stringify(saved.data) === JSON.stringify(requested.data);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function disclosureKeys(kind: 'summary' | 'translation') {
   const keys = [
     'provider',
     'model',
@@ -110,19 +106,17 @@ export function allowAutomationDisclosure(value: unknown, kind: 'summary' | 'tra
     keys.push('targetLanguage', 'machineTranslation', 'automaticDispatch', 'persistentTranslationCache');
   }
 
-  if (Object.keys(v).sort().join(',') !== keys.sort().join(',')) {
-    return false;
-  }
+  return keys.sort().join(',');
+}
 
+const summaryKeys = disclosureKeys('summary');
+const translationKeys = disclosureKeys('translation');
+
+function hasFreeRouting(v: Record<string, unknown>) {
   const price = v.maxPrice;
 
-  if (!price || typeof price !== 'object' || Array.isArray(price)) {
-    return false;
-  }
-
-  const p = price as Record<string, unknown>;
-
   return (
+    isRecord(price) &&
     v.provider === 'OpenRouter' &&
     v.model === 'dots-studio/dots-3-note-preview:free' &&
     Array.isArray(v.providers) &&
@@ -134,16 +128,27 @@ export function allowAutomationDisclosure(value: unknown, kind: 'summary' | 'tra
     v.requestBudgetUsd === 0 &&
     v.operatorApprovedRouting === true &&
     v.providerComplianceNotProvenByDeclaration === true &&
-    Object.keys(p).sort().join(',') === 'completion,prompt,request' &&
-    p.prompt === 0 &&
-    p.completion === 0 &&
-    p.request === 0 &&
-    v.data === (kind === 'summary' ? SUMMARY_DATA : TRANSLATION_DATA) &&
+    Object.keys(price).sort().join(',') === 'completion,prompt,request' &&
+    price.prompt === 0 &&
+    price.completion === 0 &&
+    price.request === 0
+  );
+}
+
+/** Exact account disclosure; a new server policy is not new user consent. */
+export function allowAutomationDisclosure(value: unknown, kind: 'summary' | 'translation'): boolean {
+  const keys = kind === 'translation' ? translationKeys : summaryKeys;
+
+  return (
+    isRecord(value) &&
+    Object.keys(value).sort().join(',') === keys &&
+    hasFreeRouting(value) &&
+    value.data === (kind === 'summary' ? SUMMARY_DATA : TRANSLATION_DATA) &&
     (kind !== 'translation' ||
-      (v.targetLanguage === 'ru' &&
-        v.machineTranslation === true &&
-        v.automaticDispatch === 'account-preference' &&
-        v.persistentTranslationCache === false))
+      (value.targetLanguage === 'ru' &&
+        value.machineTranslation === true &&
+        value.automaticDispatch === 'account-preference' &&
+        value.persistentTranslationCache === false))
   );
 }
 
@@ -171,32 +176,34 @@ export function reportAutomationKey(kind: 'summary' | 'translation', revision: s
   return JSON.stringify([kind, scanSession().subject, revision, fence]);
 }
 
+function readAttempts(): Set<string> {
+  const saved: unknown = JSON.parse(sessionStorage.getItem(LEDGER) ?? '[]');
+
+  if (
+    !Array.isArray(saved) ||
+    saved.length > MAX_ATTEMPTS ||
+    saved.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))
+  ) {
+    throw new ReportAutomationError('STORAGE');
+  }
+
+  return new Set<string>(saved);
+}
+
 async function recordAttempt(key: string, signal: AbortSignal, retry: boolean) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-
-  if (signal.aborted) {
-    throw new ReportAutomationError('ABORTED');
-  }
+  checkAbort(signal);
 
   const id = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
   try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(LEDGER) ?? '[]');
+    const attempts = readAttempts();
+    const attempted = attempts.has(id);
 
-    if (
-      !Array.isArray(saved) ||
-      saved.length > MAX_ATTEMPTS ||
-      saved.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))
-    ) {
-      throw new ReportAutomationError('STORAGE');
-    }
-
-    const attempts = new Set<string>(saved);
-
-    if (!retry && attempts.has(id)) {
+    if (!retry && attempted) {
       throw new ReportAutomationError('ATTEMPTED');
     }
 
-    if (!attempts.has(id) && attempts.size >= MAX_ATTEMPTS) {
+    if (!attempted && attempts.size >= MAX_ATTEMPTS) {
       throw new ReportAutomationError('CAPACITY');
     }
 
@@ -208,12 +215,63 @@ async function recordAttempt(key: string, signal: AbortSignal, retry: boolean) {
   }
 }
 
-function drain() {
-  if (active) {
-    return;
+function checkAbort(signal: AbortSignal) {
+  if (signal.aborted) {
+    throw new ReportAutomationError('ABORTED');
+  }
+}
+
+// A metadata consumer can leave independently. Only a mutation links its caller directly.
+function sessionController(caller?: { signal: AbortSignal }) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  caller?.signal.addEventListener('abort', abort, { once: true });
+
+  if (caller?.signal.aborted) {
+    abort();
   }
 
-  queue.shift()?.start();
+  controllers.add(controller);
+
+  function release() {
+    controllers.delete(controller);
+    caller?.signal.removeEventListener('abort', abort);
+  }
+
+  return { controller, release };
+}
+
+function runActiveJob<T>(
+  signal: AbortSignal,
+  task: () => Promise<T>,
+  resolve: (value: T) => void,
+  reject: (error: unknown) => void,
+) {
+  let cleanup = () => {};
+  const stopped = new Promise<never>((_, fail) => {
+    const cancel = () => fail(new ReportAutomationError('ABORTED'));
+    signal.addEventListener('abort', cancel, { once: true });
+    cleanup = () => signal.removeEventListener('abort', cancel);
+
+    if (signal.aborted) {
+      cancel();
+    }
+  });
+  // Defer task invocation so a synchronous session/close cancellation wins before any I/O.
+  const work = Promise.resolve().then(() => {
+    checkAbort(signal);
+
+    return task();
+  });
+
+  // Settle the caller before releasing the slot, even if the task ignores cancellation.
+  void Promise.race([work, stopped])
+    .then(resolve, reject)
+    .finally(() => {
+      cleanup();
+      active = false;
+      queue.shift()?.start();
+    });
 }
 
 function schedule<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
@@ -247,33 +305,7 @@ function schedule<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
         started = true;
         active = true;
         signal.removeEventListener('abort', abort);
-        let cleanup = () => {};
-        const stopped = new Promise<never>((_, fail) => {
-          const cancel = () => fail(new ReportAutomationError('ABORTED'));
-          signal.addEventListener('abort', cancel, { once: true });
-          cleanup = () => signal.removeEventListener('abort', cancel);
-
-          if (signal.aborted) {
-            cancel();
-          }
-        });
-        // Defer task invocation so a synchronous session/close cancellation wins before any I/O.
-        void Promise.race([
-          Promise.resolve().then(() => {
-            if (signal.aborted) {
-              throw new ReportAutomationError('ABORTED');
-            }
-
-            return task();
-          }),
-          stopped,
-        ])
-          .then(resolve, reject)
-          .finally(() => {
-            cleanup();
-            active = false;
-            drain();
-          });
+        runActiveJob(signal, task, resolve, reject);
       },
     };
     signal.addEventListener('abort', abort, { once: true });
@@ -300,32 +332,31 @@ export function runReportMetadata<T>(
   }
 
   const scopedKey = JSON.stringify([scanSession(), key]);
-  let entry = metadata.get(scopedKey);
+  const pending = metadata.get(scopedKey);
 
-  if (entry?.controller.signal.aborted) {
-    entry = undefined;
+  if (pending && !pending.controller.signal.aborted) {
+    return subscribeMetadata<T>(pending, signal);
   }
 
-  if (!entry) {
-    if (metadata.size >= MAX_QUEUE + 1) {
-      return Promise.reject(new ReportAutomationError('CAPACITY'));
+  if (metadata.size >= MAX_QUEUE + 1) {
+    return Promise.reject(new ReportAutomationError('CAPACITY'));
+  }
+
+  const { controller, release } = sessionController();
+  const promise = schedule(controller.signal, () => task(controller.signal)).finally(() => {
+    release();
+
+    if (metadata.get(scopedKey) === entry) {
+      metadata.delete(scopedKey);
     }
+  });
+  const entry: MetadataEntry = { controller, users: new Set(), promise };
+  metadata.set(scopedKey, entry);
 
-    const controller = new AbortController();
-    controllers.add(controller);
-    const next: MetadataEntry = { controller, users: new Set(), promise: Promise.resolve() };
-    next.promise = schedule(controller.signal, () => task(controller.signal)).finally(() => {
-      controllers.delete(controller);
+  return subscribeMetadata<T>(entry, signal);
+}
 
-      if (metadata.get(scopedKey) === next) {
-        metadata.delete(scopedKey);
-      }
-    });
-    metadata.set(scopedKey, next);
-    entry = next;
-  }
-
-  const shared = entry;
+function subscribeMetadata<T>(shared: MetadataEntry, signal: AbortSignal): Promise<T> {
   const user = Symbol();
   shared.users.add(user);
 
@@ -385,21 +416,10 @@ export function runReportAutomation<T>(
     return Promise.reject(new ReportAutomationError('CAPACITY'));
   }
 
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal.addEventListener('abort', abort, { once: true });
-
-  if (signal.aborted) {
-    abort();
-  }
-
-  controllers.add(controller);
+  const { controller, release } = sessionController({ signal });
   const promise = schedule(controller.signal, async () => {
     await recordAttempt(key, controller.signal, retry);
-
-    if (controller.signal.aborted) {
-      throw new ReportAutomationError('ABORTED');
-    }
+    checkAbort(controller.signal);
 
     return task();
   })
@@ -410,10 +430,7 @@ export function runReportAutomation<T>(
 
       throw error;
     })
-    .finally(() => {
-      controllers.delete(controller);
-      signal.removeEventListener('abort', abort);
-    });
+    .finally(release);
   results.set(key, promise);
 
   return promise;

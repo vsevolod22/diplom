@@ -42,6 +42,54 @@ export type QuotaPolicy = Readonly<
   )
 >;
 
+export function sameVector(a: Vector, b: Vector) {
+  return a.input === b.input && a.output === b.output && a.costMicros === b.costMicros;
+}
+
+function quotaVersion(settings: Omit<QuotaPolicy, 'version'>) {
+  return createHash('sha256').update(JSON.stringify(settings)).digest('hex');
+}
+
+// Keep the approval independent of subsequent changes to the caller's policy.
+export function freezeQuota(quota: QuotaPolicy): QuotaPolicy {
+  // Preserve the mode read before copying caller-owned properties.
+  void quota.monetaryLimit;
+  const copy = { ...quota };
+  copy.user = Object.freeze({ ...quota.user });
+  copy.scan = Object.freeze({ ...quota.scan });
+
+  return Object.freeze(copy);
+}
+
+export function quotaCoversRequest(
+  quota: QuotaPolicy,
+  provider: { inputTokens: number; outputTokens: number; timeoutMs: number },
+  requestCost: () => number,
+) {
+  const { version, ...settings } = quota;
+
+  if (quotaVersion(settings) !== version) {
+    return false;
+  }
+
+  for (const scope of [quota.user, quota.scan]) {
+    if (
+      integer(scope.input) === 0 ||
+      integer(scope.output) === 0 ||
+      (quota.monetaryLimit !== 'uncapped' && integer(scope.costMicros, 1_000_000) === 0)
+    ) {
+      return false;
+    }
+  }
+
+  return !(
+    integer(quota.requestInput, 65_536) < provider.inputTokens ||
+    integer(quota.observationTokens, 1_048_576) < Math.max(provider.inputTokens, provider.outputTokens) ||
+    integer(quota.observationCostMicros, MAX_OBSERVATION_COST_MICROS) < requestCost() ||
+    integer(quota.receiptMs, 300_000) <= provider.timeoutMs
+  );
+}
+
 // Legacy absence means an explicitly configured finite cap, never uncapped.
 export function checkedQuotaMonetaryPolicy(policy: QuotaPolicy): void {
   if (
@@ -275,7 +323,7 @@ export function quotaPolicyFromEnvironment(env: NodeJS.ProcessEnv = process.env)
 
     return Object.freeze({
       ...settings,
-      version: createHash('sha256').update(JSON.stringify(settings)).digest('hex'),
+      version: quotaVersion(settings),
     });
   } catch {
     return null;

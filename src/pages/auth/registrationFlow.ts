@@ -31,7 +31,7 @@ function createRegistrationFlow(key: string) {
   };
 }
 
-type RegistrationFlow = ReturnType<typeof createRegistrationFlow>;
+export type RegistrationFlow = ReturnType<typeof createRegistrationFlow>;
 // One draft per app, in memory. Never retain the password or POST response.
 type Excursion = {
   flow: RegistrationFlow;

@@ -72,6 +72,17 @@ export function modeOf(args) {
 
   return { mode: 'run-once', deployment: args[5], review: args[7] };
 }
+// Both batch 27 reviews cover the service and its extracted implementations.
+export const LLM_SERVICE_FILES = Object.freeze([
+  'server/api/src/llm/llm.controller.ts',
+  'server/api/src/llm/llm.service.ts',
+  'server/api/src/llm/llm-runtime.ts',
+  'server/api/src/llm/github-luna.ts',
+  'server/api/src/llm/report-presentation.ts',
+  'server/api/src/llm/summary-attempt.ts',
+  'server/api/src/llm/summary-request.ts',
+]);
+
 // Includes direct runner helpers and the contracts used to validate current wire.
 // A source change after review must not silently execute under the old GO.
 export const REVIEW_FILES = Object.freeze([
@@ -83,7 +94,12 @@ export const REVIEW_FILES = Object.freeze([
   'tests-e2e/public-product-live.mjs',
   'src/shared/api/scans/llmChatContract.ts',
   'src/shared/api/scans/llmUsageClient.ts',
+  'src/shared/api/scans/llmRequest.ts',
+  'src/shared/api/scans/responseBytes.ts',
   'src/shared/api/scans/llmSummaryClient.ts',
+  'src/shared/api/scans/llmSummaryContract.ts',
+  'src/shared/api/scans/llmSummaryErrors.ts',
+  'src/shared/api/scans/llmSummarySources.ts',
   'src/shared/api/scans/llmPublicContract.ts',
   'src/shared/api/scans/llmFindingContract.ts',
   'server/api/src/llm/provider-diagnostic.ts',

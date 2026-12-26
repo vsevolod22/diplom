@@ -27,6 +27,7 @@ import {
   type BrowserScanLocalOrigin,
 } from '../llm/browser-identity.js';
 import { ScansService } from './scans.service.js';
+import type { ReportKind } from './report-query.js';
 import type { Identity } from '../security/identity.js';
 import { ImageSearchSessions } from './image-search.js';
 import { browserScanSession } from './browser-scan-session.js';
@@ -258,16 +259,20 @@ export class BrowserScansController {
     return this.scans.status(this.identity(req), id);
   }
 
+  private report(req: BrowserRequest, id: string, kind: ReportKind, query: unknown) {
+    return this.scans.report(this.identity(req), id, kind, query);
+  }
+
   @Get(':scanId/results')
   @Header('Cache-Control', 'no-store')
   results(@Req() req: BrowserRequest, @Param('scanId') id: string, @Query() query: unknown) {
-    return this.scans.report(this.identity(req), id, 'secret', query);
+    return this.report(req, id, 'secret', query);
   }
 
   @Get(':scanId/sbom')
   @Header('Cache-Control', 'no-store')
   sbom(@Req() req: BrowserRequest, @Param('scanId') id: string, @Query() query: unknown) {
-    return this.scans.report(this.identity(req), id, 'sbom', query);
+    return this.report(req, id, 'sbom', query);
   }
 
   @Get(':scanId/sbom/dependencies')
@@ -279,7 +284,7 @@ export class BrowserScansController {
   @Get(':scanId/vuln')
   @Header('Cache-Control', 'no-store')
   vuln(@Req() req: BrowserRequest, @Param('scanId') id: string, @Query() query: unknown) {
-    return this.scans.report(this.identity(req), id, 'vuln', query);
+    return this.report(req, id, 'vuln', query);
   }
 
   @Get(reviewRoute)

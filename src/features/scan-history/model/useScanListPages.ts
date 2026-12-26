@@ -1,89 +1,49 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import { isActiveScanState } from '@/features/scan-status/state';
+import { useQueryClient } from '@tanstack/react-query';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
+import { readActiveBatch, readListPage } from './historyReads';
 import {
-  ScanListIdentityError,
-  type ScanListPage,
-  type ScanStatus,
-  type ScanSummary,
-  type ScanTransport,
-} from '@/shared/api/scans/scanTransport';
+  activeBatch,
+  isActive,
+  snapshotWithPage,
+  snapshotWithUpdates,
+  type Snapshot,
+} from './scanListSnapshot';
 
-const ACTIVE_BATCH_SIZE = 5;
 const ACTIVE_REFRESH_MS = 2000;
 const ACTIVE_REFRESH_BACKOFF_MS = 10_000;
-const isActive = ({ state }: ScanSummary) => isActiveScanState(state);
-type Snapshot = { scans: ScanSummary[]; nextCursor: string | null; cursors: string[]; updatedAt: string };
 type ListFailure = { error: Error; source: 'first-page' | 'next-page' | 'refresh' };
 
-function snapshotWithPage(previous: Snapshot | null, cursor: string | undefined, page: ScanListPage): Snapshot {
-  if (cursor !== undefined && (!previous || previous.nextCursor !== cursor)) {
-    throw new ScanListIdentityError();
-  }
+function stopsRefresh(error: Error | null) {
+  return error instanceof ScanAccessError || error instanceof ScanListIdentityError;
+}
 
-  const ids = new Set(previous?.scans.map((scan) => scan.scanId));
-  for (const scan of page.scans) {
-    if (ids.has(scan.scanId)) {
-      throw new ScanListIdentityError();
+// Each successful publication or failure schedules a new tick through the effect.
+function scheduleRefresh(controller: AbortController, failures: number, run: () => Promise<void>) {
+  let refreshing = false;
+  function refresh() {
+    if (document.visibilityState === 'hidden' || refreshing || controller.signal.aborted) {
+      return;
     }
 
-    ids.add(scan.scanId);
-  }
-  const cursors = [...(previous?.cursors ?? []), ...(cursor === undefined ? [] : [cursor])];
-
-  if (page.nextCursor !== null && (!page.scans.length || cursors.includes(page.nextCursor))) {
-    throw new ScanListIdentityError();
+    refreshing = true;
+    void run();
   }
 
-  return {
-    scans: [...(previous?.scans ?? []), ...page.scans],
-    nextCursor: page.nextCursor,
-    cursors,
-    updatedAt: new Date().toISOString(),
+  const timer = window.setTimeout(refresh, failures ? ACTIVE_REFRESH_BACKOFF_MS : ACTIVE_REFRESH_MS);
+  function refreshOnReturn() {
+    window.clearTimeout(timer);
+    refresh();
+  }
+
+  document.addEventListener('visibilitychange', refreshOnReturn);
+
+  return () => {
+    document.removeEventListener('visibilitychange', refreshOnReturn);
+    window.clearTimeout(timer);
+    controller.abort();
   };
-}
-
-function refreshedScan(scan: ScanSummary, incoming: ScanStatus) {
-  if (
-    incoming.scanId !== scan.scanId ||
-    (incoming.digest !== undefined && incoming.digest !== scan.digest) ||
-    (incoming.platform !== undefined && incoming.platform !== scan.platform)
-  ) {
-    throw new ScanListIdentityError();
-  }
-
-  return { ...scan, ...incoming, targetLabel: scan.targetLabel };
-}
-
-async function read<T>(
-  client: QueryClient,
-  key: QueryKey,
-  controller: AbortController,
-  load: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  return client.fetchQuery({
-    queryKey: key,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    networkMode: 'always',
-    queryFn: async ({ signal }) => {
-      const abort = () => controller.abort();
-      signal.addEventListener('abort', abort, { once: true });
-      try {
-        signal.throwIfAborted();
-        controller.signal.throwIfAborted();
-        const result = await load(controller.signal);
-        signal.throwIfAborted();
-        controller.signal.throwIfAborted();
-
-        return result;
-      } finally {
-        signal.removeEventListener('abort', abort);
-      }
-    },
-  });
 }
 
 /** Mounted inside an owner/session-keyed list; no observer can refetch a whole cursor chain. */
@@ -107,6 +67,12 @@ export function useScanListPages(
   const generation = useRef(0);
   const activeOffset = useRef(0);
 
+  const publish = useCallback((next: Snapshot) => {
+    confirmed.current = next;
+    setSnapshot(next);
+    setRefreshFailures(0);
+  }, []);
+
   const load = useCallback(
     async (cursor?: string) => {
       if (!transport.capabilities.list || pageRequest.current) {
@@ -124,21 +90,16 @@ export function useScanListPages(
       }
 
       try {
-        const page = await read(
+        const page = await readListPage(
           client,
-          [...baseKey, generation.current, 'page', cursor ?? null],
+          transport,
+          [...baseKey, generation.current],
           controller,
-          (signal) =>
-            transport.listPage
-              ? transport.listPage(cursor, signal)
-              : transport.list(signal).then((scans) => ({ scans, nextCursor: null })),
+          cursor,
         );
         controller.signal.throwIfAborted();
         const previous = cursor === undefined ? null : confirmed.current;
-        const next = snapshotWithPage(previous, cursor, page);
-        confirmed.current = next;
-        setSnapshot(next);
-        setRefreshFailures(0);
+        publish(snapshotWithPage(previous, cursor, page));
       } catch (failure) {
         if (!controller.signal.aborted) {
           setListFailure({
@@ -153,7 +114,7 @@ export function useScanListPages(
         }
       }
     },
-    [baseKey, client, transport],
+    [baseKey, client, publish, transport],
   );
 
   useEffect(() => {
@@ -171,8 +132,7 @@ export function useScanListPages(
       !refreshActive ||
       !snapshot ||
       pending ||
-      error instanceof ScanAccessError ||
-      error instanceof ScanListIdentityError ||
+      stopsRefresh(error) ||
       !transport.capabilities.list ||
       !snapshot.scans.some(isActive)
     ) {
@@ -181,81 +141,44 @@ export function useScanListPages(
 
     const controller = new AbortController();
     refreshRequest.current = controller;
-    let refreshing = false;
-    const refresh = async () => {
-      if (document.visibilityState === 'hidden' || refreshing || controller.signal.aborted) {
-        return;
-      }
-
-      refreshing = true;
-      // Round-robin only over rows the user has loaded, with at most five GETs per tick.
-      const active = snapshot.scans.filter(isActive);
-      const start = activeOffset.current % active.length;
-      const batch = Array.from(
-        { length: Math.min(ACTIVE_BATCH_SIZE, active.length) },
-        (_, index) => active[(start + index) % active.length],
-      );
-      activeOffset.current = (start + batch.length) % active.length;
+    const stop = scheduleRefresh(controller, refreshFailures, async () => {
+      const { batch, nextOffset } = activeBatch(snapshot, activeOffset.current);
+      activeOffset.current = nextOffset;
       try {
-        const updates = await Promise.all(
-          batch.map(async (scan) => {
-            const incoming = await read(
-              client,
-              [...baseKey, generation.current, 'active', scan.scanId],
-              controller,
-              (signal) => transport.get(scan.scanId, signal),
-            );
-
-            return refreshedScan(scan, incoming);
-          }),
+        const updates = await readActiveBatch(
+          client,
+          transport,
+          [...baseKey, generation.current],
+          controller,
+          batch,
         );
         controller.signal.throwIfAborted();
-        const current = confirmed.current;
 
-        if (current !== snapshot) {
-          return;
+        if (confirmed.current === snapshot) {
+          publish(snapshotWithUpdates(snapshot, updates));
         }
-
-        const byId = new Map(updates.map((scan) => [scan.scanId, scan]));
-        const next = {
-          ...current,
-          scans: current.scans.map((scan) => byId.get(scan.scanId) ?? scan),
-          updatedAt: new Date().toISOString(),
-        };
-        confirmed.current = next;
-        setSnapshot(next);
-        setRefreshFailures(0);
       } catch (failure) {
         if (!controller.signal.aborted) {
           controller.abort();
           const problem = failure instanceof Error ? failure : new Error('Не удалось обновить проверки');
 
-          if (problem instanceof ScanAccessError || problem instanceof ScanListIdentityError) {
+          if (stopsRefresh(problem)) {
             setListFailure({ error: problem, source: 'refresh' });
           } else {
             setRefreshFailures((count) => count + 1);
           }
         }
       }
-    };
-    const timer = window.setTimeout(refresh, refreshFailures ? ACTIVE_REFRESH_BACKOFF_MS : ACTIVE_REFRESH_MS);
-    function refreshOnReturn() {
-      window.clearTimeout(timer);
-      void refresh();
-    }
-
-    document.addEventListener('visibilitychange', refreshOnReturn);
+    });
 
     return () => {
-      document.removeEventListener('visibilitychange', refreshOnReturn);
-      window.clearTimeout(timer);
-      controller.abort();
+      stop();
 
       if (refreshRequest.current === controller) {
         refreshRequest.current = null;
       }
     };
-  }, [baseKey, client, refreshActive, error, pending, refreshFailures, snapshot, transport]);
+  }, [baseKey, client, refreshActive, error, pending, publish, refreshFailures, snapshot, transport]);
 
   return {
     snapshot,

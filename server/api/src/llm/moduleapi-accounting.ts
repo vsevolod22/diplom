@@ -10,9 +10,10 @@ import {
 } from './moduleapi-usage.js';
 import {
   checkedQuotaMonetaryPolicy,
-  integer,
-  MAX_OBSERVATION_COST_MICROS,
+  freezeQuota,
+  quotaCoversRequest,
   quotaUnavailable,
+  sameVector,
   type MonetaryLimit,
   type QuotaPolicy,
   type Vector,
@@ -36,8 +37,6 @@ export type ModuleApiAccountingPolicy = Readonly<{
 }>;
 const approvals = new WeakMap<ModuleApiAccountingPolicy, { provider: ModuleApiPolicy; quota: QuotaPolicy }>();
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const sameVector = (a: Vector, b: Vector) =>
-  a.input === b.input && a.output === b.output && a.costMicros === b.costMicros;
 
 // A server composition approval, NOT an env default, user consent or permission to
 // dispatch. No budget/rate is selected here. Effective tariff, fees and token
@@ -80,31 +79,12 @@ export function createModuleApiAccountingPolicy(
       return null;
     }
 
-    const { version, ...quotaSettings } = quota;
+    const requestCost = () =>
+      provider.monetaryLimit === 'uncapped'
+        ? estimateModuleApiCost(provider.inputTokens, provider.outputTokens, provider)
+        : provider.requestBudgetMicros;
 
-    if (hash(quotaSettings) !== version) {
-      return null;
-    }
-
-    for (const scope of [quota.user, quota.scan]) {
-      if (
-        integer(scope.input) === 0 ||
-        integer(scope.output) === 0 ||
-        (quota.monetaryLimit !== 'uncapped' && integer(scope.costMicros, 1_000_000) === 0)
-      ) {
-        return null;
-      }
-    }
-
-    if (
-      integer(quota.requestInput, 65_536) < provider.inputTokens ||
-      integer(quota.observationTokens, 1_048_576) < Math.max(provider.inputTokens, provider.outputTokens) ||
-      integer(quota.observationCostMicros, MAX_OBSERVATION_COST_MICROS) <
-        (provider.monetaryLimit === 'uncapped'
-          ? estimateModuleApiCost(provider.inputTokens, provider.outputTokens, provider)
-          : provider.requestBudgetMicros) ||
-      integer(quota.receiptMs, 300_000) <= provider.timeoutMs
-    ) {
+    if (!quotaCoversRequest(quota, provider, requestCost)) {
       return null;
     }
 
@@ -121,20 +101,7 @@ export function createModuleApiAccountingPolicy(
       ...settings,
       version: hash({ contract: MODULEAPI_ACCOUNTING_CONTRACT, ...settings }),
     });
-    // Freeze our own copy: later caller mutations must never change an approval.
-    const frozenQuota =
-      quota.monetaryLimit === 'uncapped'
-        ? Object.freeze({
-            ...quota,
-            user: Object.freeze({ ...quota.user }),
-            scan: Object.freeze({ ...quota.scan }),
-          })
-        : Object.freeze({
-            ...quota,
-            user: Object.freeze({ ...quota.user }),
-            scan: Object.freeze({ ...quota.scan }),
-          });
-    approvals.set(approval, Object.freeze({ provider, quota: frozenQuota }));
+    approvals.set(approval, Object.freeze({ provider, quota: freezeQuota(quota) }));
 
     return approval;
   } catch {

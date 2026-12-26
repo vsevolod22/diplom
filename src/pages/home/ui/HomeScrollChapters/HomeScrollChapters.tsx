@@ -8,6 +8,33 @@ type HomeScrollChaptersProps = {
   onChapter: (index: number) => void;
 };
 
+function readChapterPosition(track: HTMLDivElement, pinned: boolean, inset: number, travel: number) {
+  const { top, bottom, height } = track.getBoundingClientRect();
+  const view = window.innerHeight;
+
+  if (top >= view) {
+    return;
+  }
+
+  // A short viewport cannot hold a sticky stage. In that case it still advances in normal flow.
+  const range = pinned && travel > 0 ? travel : height + view * 0.32;
+  const distance = (pinned ? inset : view * 0.86) - top;
+  const passed = bottom <= 0;
+  const progress = passed ? 1 : Math.max(0, Math.min(1, distance / range));
+
+  return { range, distance, passed, progress };
+}
+
+function hasChapterFocus(stage: HTMLDivElement) {
+  const focus = document.activeElement;
+
+  return (
+    focus !== null &&
+    stage.contains(focus) &&
+    (focus.matches(':focus-visible') || focus.closest('[role=tabpanel]') !== null)
+  );
+}
+
 export function HomeScrollChapters({
   children,
   chapters,
@@ -50,17 +77,13 @@ export function HomeScrollChapters({
         return;
       }
 
-      const { top, bottom, height } = track.getBoundingClientRect();
-      const view = window.innerHeight;
+      const position = readChapterPosition(track, pinned, inset, travel);
 
-      if (top >= view) {
+      if (!position) {
         return;
       }
 
-      // A short viewport cannot hold a sticky stage. In that case it still advances in normal flow.
-      const range = pinned && travel > 0 ? travel : height + view * 0.32;
-      const distance = (pinned ? inset : view * 0.86) - top;
-      const progress = bottom <= 0 ? 1 : Math.max(0, Math.min(1, distance / range));
+      const { range, distance, passed, progress } = position;
 
       if (progress > seen.progress) {
         seen.progress = progress;
@@ -71,7 +94,7 @@ export function HomeScrollChapters({
       }
 
       // A fast scroll past the scene consumes the pass without switching an offscreen panel.
-      if (bottom <= 0) {
+      if (passed) {
         seen.chapter = chapters - 1;
 
         return;
@@ -95,13 +118,7 @@ export function HomeScrollChapters({
       }
 
       // Never replace a panel someone is reading or operating with the keyboard.
-      const focus = document.activeElement;
-
-      if (
-        focus &&
-        stage.contains(focus) &&
-        (focus.matches(':focus-visible') || focus.closest('[role=tabpanel]'))
-      ) {
+      if (hasChapterFocus(stage)) {
         return;
       }
 

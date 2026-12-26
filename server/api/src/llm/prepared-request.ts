@@ -46,6 +46,10 @@ const preparedTranslations = new WeakSet<PreparedRequest>();
 const invalid = (): never => {
   throw new ServiceUnavailableException({ errorCode: 'LLM_CONFIGURATION_UNAVAILABLE' });
 };
+function reportInstructions(isPublic: boolean): string {
+  return russianGrounding + technicalNames + (isPublic ? publicEvidenceRules : evidenceRules);
+}
+
 export function prepareSummary(report: ReportContext, policy: LlmPolicy): PreparedRequest {
   const isPublic = publicFreePolicy(policy);
   const summarySystem = isPublic
@@ -58,11 +62,7 @@ export function prepareSummary(report: ReportContext, policy: LlmPolicy): Prepar
   return prepare(
     report,
     policy,
-    summarySystem +
-      russianGrounding +
-      technicalNames +
-      (isPublic ? publicEvidenceRules : evidenceRules) +
-      (isPublic ? conciseSummary + publicCyrillic : ''),
+    summarySystem + reportInstructions(isPublic) + (isPublic ? conciseSummary + publicCyrillic : ''),
     responseFormat(policy, { kind: 'summary' }),
   );
 }
@@ -75,9 +75,7 @@ export function prepareHistory(context: unknown, policy: LlmPolicy): PreparedReq
     context,
     policy,
     chatSystem +
-      russianGrounding +
-      technicalNames +
-      (publicFreePolicy(policy) ? publicEvidenceRules : evidenceRules) +
+      reportInstructions(publicFreePolicy(policy)) +
       (publicFreePolicy(policy) ? conciseChat + publicCyrillic : ''),
     responseFormat(policy, { kind: 'chat' }),
   );
@@ -107,12 +105,8 @@ export function checkedPreparedTranslation(request: PreparedRequest, policy: Llm
 
   checkedPrepared(request, policy);
 }
-function prepare(
-  content: unknown,
-  policy: LlmPolicy,
-  instructions: string,
-  format: ReturnType<typeof responseFormat>,
-): PreparedRequest {
+
+function checkRequestPolicy(policy: LlmPolicy): void {
   if (
     ['openrouter/auto', 'openrouter/free'].includes(policy.model) ||
     (!policy.freeOnly && policy.model.includes(':'))
@@ -141,6 +135,15 @@ function prepare(
   ) {
     return invalid();
   }
+}
+
+function prepare(
+  content: unknown,
+  policy: LlmPolicy,
+  instructions: string,
+  format: ReturnType<typeof responseFormat>,
+): PreparedRequest {
+  checkRequestPolicy(policy);
 
   const body = JSON.stringify({
     model: policy.model,

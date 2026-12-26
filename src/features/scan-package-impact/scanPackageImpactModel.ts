@@ -56,13 +56,7 @@ export async function checkImpactTargets(
   query: PackageQuery,
   signal: AbortSignal,
 ): Promise<ImpactGroups> {
-  const sources = new Map<string, PackageSource>();
-  for (const { scanId, image, platform } of targets) {
-    if (scanId) {
-      sources.set(impactTargetKey({ image, platform }), { scanId, image, platform });
-    }
-  }
-
+  const sources = collectSources(targets);
   const terminalReports = new Set<string>();
   const reportTransport: ScanTransport = {
     ...transport,
@@ -77,32 +71,49 @@ export async function checkImpactTargets(
       return status;
     },
   };
-  const keys = [...sources.keys()];
-  const ordered = sources.size
-    ? await lookupSavedPackages(reportTransport, [...sources.values()], query, signal)
-    : [];
-  const results = new Map(keys.map((key, index) => [key, ordered[index]]));
+  const ordered = sources.length ? await lookupSavedPackages(reportTransport, sources, query, signal) : [];
+  const results = new Map(sources.map((source, index) => [impactTargetKey(source), ordered[index]]));
+
+  return groupImpactResults(targets, results, terminalReports, query.version);
+}
+
+function collectSources(targets: readonly ImpactTarget[]) {
+  const sources = new Map<string, PackageSource>();
+  for (const target of targets) {
+    const { scanId, image, platform } = target;
+
+    if (scanId) {
+      sources.set(impactTargetKey(target), { scanId, image, platform });
+    }
+  }
+
+  return [...sources.values()];
+}
+
+// Read each source once, but preserve every original release line in the results.
+function groupImpactResults(
+  targets: readonly ImpactTarget[],
+  results: ReadonlyMap<string, PackageLookup>,
+  terminalReports: ReadonlySet<string>,
+  version: string,
+) {
   const groups: ImpactGroups = { found: [], absent: [], unavailable: [] };
   for (const target of targets) {
     const lookup = results.get(impactTargetKey(target));
-    const group =
-      lookup?.kind === 'verified'
-        ? lookup.versions.some((row) => row.version === query.version)
-          ? 'found'
-          : 'absent'
-        : 'unavailable';
+
+    if (lookup?.kind === 'verified') {
+      const group = lookup.versions.some((row) => row.version === version) ? 'found' : 'absent';
+      groups[group].push({ target, lookup, canLink: true, checkedAt: lookup.checkedAt });
+      continue;
+    }
+
     // 'not-checked' is returned only after lookup has confirmed the GET's target identity.
-    const hasTerminalReport =
+    const canLink =
       lookup?.kind === 'unavailable' &&
       lookup.reason === 'not-checked' &&
       target.scanId !== undefined &&
       terminalReports.has(target.scanId);
-    groups[group].push({
-      target,
-      lookup,
-      canLink: lookup?.kind === 'verified' || hasTerminalReport,
-      checkedAt: lookup?.kind === 'verified' ? lookup.checkedAt : null,
-    });
+    groups.unavailable.push({ target, lookup, canLink, checkedAt: null });
   }
 
   return groups;

@@ -9,22 +9,39 @@ import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 type CompareHref = (a: string, b: string) => string;
 type TimelineSelection = { repository: string; platform: string };
 
-function TimelineCompareLink({
-  compareHref,
-  a,
-  b,
-  label,
-}: {
-  compareHref: CompareHref;
-  a: string;
-  b: string;
-  label: string;
-}) {
+function buildHeading({ olderBuild, olderRepeat }: TimelineEntry) {
+  if (olderRepeat) {
+    return olderBuild ? 'Возврат к прежней сборке' : 'Повторная проверка сборки';
+  }
+
+  return olderBuild ? 'Смена сборки' : 'Проверка сборки';
+}
+
+function TimelineCompareLinks({ entry, compareHref }: { entry: TimelineEntry; compareHref: CompareHref }) {
+  const { scanId, olderBuild, olderRepeat } = entry;
+
+  if (!olderBuild && !olderRepeat) {
+    return null;
+  }
+
+  function compareLink(olderId: string, label: string) {
+    return (
+      <WorkbenchLink to={compareHref(olderId, scanId)} aria-label={`${label}: от ${olderId} к ${scanId}`}>
+        {label}
+      </WorkbenchLink>
+    );
+  }
+
   return (
-    <WorkbenchLink to={compareHref(a, b)} aria-label={`${label}: от ${a} к ${b}`}>
-      {label}
-    </WorkbenchLink>
+    <div className="scan-timeline__links">
+      {olderBuild ? compareLink(olderBuild.scanId, 'Сравнить с предыдущей сборкой') : null}
+      {olderRepeat ? compareLink(olderRepeat.scanId, 'Сравнить проверки этой сборки') : null}
+    </div>
   );
+}
+
+function filterOptions(names: readonly string[]) {
+  return Array.from(names, (name) => ({ value: name, label: name }));
 }
 
 export function TimelineFilters({
@@ -50,7 +67,7 @@ export function TimelineFilters({
         <ScanSelect
           id={repositoryId}
           value={repository}
-          options={Array.from(repositoryNames, (name) => ({ value: name, label: name }))}
+          options={filterOptions(repositoryNames)}
           onValueChange={(repository) => onSelect({ repository, platform })}
         />
       </div>
@@ -59,7 +76,7 @@ export function TimelineFilters({
         <ScanSelect
           id={platformId}
           value={platform}
-          options={Array.from(platformNames, (name) => ({ value: name, label: name }))}
+          options={filterOptions(platformNames)}
           onValueChange={(platform) => onSelect({ repository, platform })}
         />
       </div>
@@ -89,60 +106,18 @@ export function TimelineBuilds({
         </InlineStatus>
       </header>
       <ol className="scan-timeline__entries" role="list" aria-labelledby="scan-timeline-builds">
-        {entries.map(({ scanId, state, digest, imageTag, date, olderBuild, olderRepeat }) => (
-          <li key={scanId}>
+        {entries.map((entry) => (
+          <li key={entry.scanId}>
             <div className="scan-timeline__entry-heading">
-              <h3>
-                {olderBuild && olderRepeat
-                  ? 'Возврат к прежней сборке'
-                  : olderRepeat
-                    ? 'Повторная проверка сборки'
-                    : olderBuild
-                      ? 'Смена сборки'
-                      : 'Проверка сборки'}
-              </h3>
-              <p>{stateLabels[state]}</p>
+              <h3>{buildHeading(entry)}</h3>
+              <p>{stateLabels[entry.state]}</p>
             </div>
-            <TimelineImageTarget
-              scanId={scanId}
-              repository={repository}
-              digest={digest}
-              imageTag={imageTag}
-              demo={demo}
-            />
+            <TimelineImageTarget entry={entry} repository={repository} demo={demo} />
+            {renderTimelineDate(entry.date)}
             <p className="scan-timeline__meta">
-              {date ? (
-                <>
-                  {date.kind === 'created' ? 'Создана: ' : 'Время проверки: '}
-                  <time dateTime={date.iso}>{formatScanTime(date.iso)}</time>
-                </>
-              ) : (
-                'Дата недоступна'
-              )}
+              ID <code>{entry.scanId}</code>
             </p>
-            <p className="scan-timeline__meta">
-              ID <code>{scanId}</code>
-            </p>
-            {olderBuild || olderRepeat ? (
-              <div className="scan-timeline__links">
-                {olderBuild ? (
-                  <TimelineCompareLink
-                    compareHref={compareHref}
-                    a={olderBuild.scanId}
-                    b={scanId}
-                    label="Сравнить с предыдущей сборкой"
-                  />
-                ) : null}
-                {olderRepeat ? (
-                  <TimelineCompareLink
-                    compareHref={compareHref}
-                    a={olderRepeat.scanId}
-                    b={scanId}
-                    label="Сравнить проверки этой сборки"
-                  />
-                ) : null}
-              </div>
-            ) : null}
+            <TimelineCompareLinks entry={entry} compareHref={compareHref} />
           </li>
         ))}
       </ol>
@@ -150,17 +125,28 @@ export function TimelineBuilds({
   );
 }
 
+function renderTimelineDate(date: TimelineEntry['date']) {
+  return (
+    <p className="scan-timeline__meta">
+      {date ? (
+        <>
+          {date.kind === 'created' ? 'Создана: ' : 'Время проверки: '}
+          <time dateTime={date.iso}>{formatScanTime(date.iso)}</time>
+        </>
+      ) : (
+        'Дата недоступна'
+      )}
+    </p>
+  );
+}
+
 function TimelineImageTarget({
-  scanId,
+  entry: { scanId, digest, imageTag },
   repository,
-  digest,
-  imageTag,
   demo,
 }: {
-  scanId: string;
+  entry: TimelineEntry;
   repository: string;
-  digest: string;
-  imageTag?: string;
   demo: boolean;
 }) {
   const reference = `${repository}@${digest}`;

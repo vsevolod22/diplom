@@ -4,8 +4,16 @@ import { BROWSER_SESSION_QUERY_KEY, requestBrowserSessionCheck } from '@/shared/
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { EligibilityClient, type ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
-import { eligibilitySchema, failureDetailMessage, type ImageEligibility } from '../scanCreateSchema';
+import { failureDetailMessage, type ImageEligibility } from '../scanCreateSchema';
+import {
+  isFreshPreview,
+  parseEligibility,
+  scheduleEligibilityPreview,
+  type EligibilityPreview,
+} from './eligibilityPreview';
 import { imageFailureMessage } from './imageFailureMessage';
+
+export { ELIGIBILITY_DEBOUNCE_MS } from './eligibilityPreview';
 
 const previewMessages: Record<ImageEligibility['reason'], string> = {
   READY: '',
@@ -13,15 +21,10 @@ const previewMessages: Record<ImageEligibility['reason'], string> = {
   SCANNER_UNAVAILABLE: 'Сканер недоступен.',
   DB_UNAVAILABLE: 'База уязвимостей недоступна.',
 };
-const PREVIEW_FRESHNESS_MS = 30_000;
-export const ELIGIBILITY_DEBOUNCE_MS = 2_000;
 
-type EligibilityPreview = {
-  client: EligibilityClient;
-  reference: string;
-  checkIdentity: string;
-  readyAt: number | null;
-};
+function revokeEligibility(previous: ImageEligibility | null) {
+  return previous ? { ...previous, eligible: false } : null;
+}
 
 // Register the client lifecycle before countdown and saved-target hydration.
 export function useCreateEligibility(
@@ -63,7 +66,7 @@ export function useCreateEligibility(
               invalidatePreview();
               setEligibilityWait(wait);
               setPreflightStatus('failed');
-              setLocalEligibility((previous) => (previous ? { ...previous, eligible: false } : null));
+              setLocalEligibility(revokeEligibility);
             },
           )
         : null,
@@ -97,7 +100,7 @@ export function useCreateEligibility(
 
       setEligibilityAccessError(status);
       setPreflightStatus('failed');
-      setLocalEligibility((previous) => (previous ? { ...previous, eligible: false } : null));
+      setLocalEligibility(revokeEligibility);
       setEligibilityError(status === 403 && !launch ? 'Нет доступа к сканированию.' : '');
 
       if (status !== 401) {
@@ -128,7 +131,7 @@ export function useCreateEligibility(
   const recordPreflightFailure = useCallback(
     (message: string) => {
       invalidatePreview();
-      setLocalEligibility((previous) => (previous?.eligible ? { ...previous, eligible: false } : previous));
+      setLocalEligibility((previous) => (previous?.eligible ? revokeEligibility(previous) : previous));
       setPreflightStatus('failed');
       setEligibilityError(message);
     },
@@ -195,69 +198,45 @@ export function useCreateEligibility(
         return;
       }
 
-      let mounted = true;
       const preview: EligibilityPreview = { client, reference, checkIdentity, readyAt: null };
       latestPreview.current = preview;
-      const current = () =>
-        mounted && scanSession().subject === subject && scanSession().generation === epoch;
       setEligibilityBusy(true);
       setLocalEligibility((previous) =>
-        previous?.imageReference === reference ? { ...previous, eligible: false } : null,
+        previous?.imageReference === reference ? revokeEligibility(previous) : null,
       );
-      const timer = window.setTimeout(async () => {
-        try {
-          const validate = (value: unknown) => {
-            const result = eligibilitySchema.parse(value);
 
-            if (
-              result.imageReference !== reference ||
-              (result.eligible && !result.allowedCheckSets.some((set) => set.join(',') === checkIdentity))
-            ) {
-              throw new Error('Eligibility identity mismatch');
-            }
-
-            return result;
-          };
-          const selectedChecks = checkIdentity.split(',');
-          setEligibilityPending(true);
-          const result = validate(await client.request(reference, selectedChecks, false, current));
-
-          if (current() && latestPreview.current === preview) {
-            if (result.eligible) {
-              preview.readyAt = Date.now();
-            }
-
-            setEligibilityWait(null);
-            publishPreview(result, checkIdentity);
-          }
-        } catch (reason) {
-          if (!current()) {
+      return scheduleEligibilityPreview(preview, subject, epoch, {
+        onStart: () => setEligibilityPending(true),
+        onResult(result) {
+          if (latestPreview.current !== preview) {
             return;
           }
 
+          if (result.eligible) {
+            preview.readyAt = Date.now();
+          }
+
+          setEligibilityWait(null);
+          publishPreview(result, checkIdentity);
+        },
+        onError(reason) {
           if (reason instanceof ScanAccessError) {
             recordAccessDenial(reason.status);
             setLocalEligibility(null);
           } else if (reason instanceof ScanHttpError && reason.status === 429) {
-            setLocalEligibility((previous) => (previous ? { ...previous, eligible: false } : null));
+            setLocalEligibility(revokeEligibility);
           } else {
             setLocalEligibility(null);
             recordPreflightFailure(
               imageFailureMessage(reason, 'preflight') ?? 'Не удалось проверить доступность.',
             );
           }
-        } finally {
-          if (current()) {
-            setEligibilityPending(false);
-            setEligibilityBusy(false);
-          }
-        }
-      }, ELIGIBILITY_DEBOUNCE_MS);
-
-      return () => {
-        mounted = false;
-        window.clearTimeout(timer);
-      };
+        },
+        onFinish() {
+          setEligibilityPending(false);
+          setEligibilityBusy(false);
+        },
+      });
     },
     [client, subject, epoch, invalidatePreview, publishPreview, recordAccessDenial, recordPreflightFailure],
   );
@@ -280,19 +259,7 @@ export function useCreateEligibility(
     invalidatePreview();
     setPreflightStatus((previous) => (previous === 'recovered' ? 'ready' : previous));
 
-    if (
-      !preview ||
-      preview.readyAt === null ||
-      preview.client !== activeClient.current ||
-      preview.reference !== reference ||
-      preview.checkIdentity !== checkIdentity
-    ) {
-      return false;
-    }
-
-    const age = Date.now() - preview.readyAt;
-
-    return age >= 0 && age < PREVIEW_FRESHNESS_MS;
+    return isFreshPreview(preview, activeClient.current, reference, checkIdentity);
   }
 
   return {
@@ -310,15 +277,7 @@ export function useCreateEligibility(
           const result = await client.retryAuthorization(
             reference,
             checks,
-            (value) => {
-              const fresh = eligibilitySchema.parse(value);
-
-              if (fresh.imageReference !== reference) {
-                throw new Error('Eligibility identity mismatch');
-              }
-
-              return fresh;
-            },
+            (value) => parseEligibility(value, reference),
             current,
           );
 

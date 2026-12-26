@@ -38,20 +38,41 @@ import { chainReady } from './scan-readiness.js';
 import type { Identity } from '../security/identity.js';
 import type { ImageReference } from './image-reference.js';
 import type { ImageSuggestion } from './image-search.js';
-import { localReceiptMatches, type LocalExecutionBinding } from '../oci/nginx-local-policy.js';
+import type { LocalExecutionBinding } from '../oci/nginx-local-policy.js';
 import type { ReportKind } from './report-query.js';
-import { ScanReportReader, archivePolicyMetadata, policyMetadata } from './scan-report-reader.js';
+import { ScanReportReader } from './scan-report-reader.js';
 import type { ScanSessionGuard } from './browser-scan-session.js';
-import { imageFailureDetail, persistedFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
+import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
+import { archiveCoverage, configCoverage, pageCoverage } from './scan-check-coverage.js';
+import { archiveStatus, imageStatus } from './scan-status.js';
+import { eligibilityProfileName, receipt, type Receipt } from './scan-names.js';
+import {
+  assertScanId,
+  parseEligibilityRequest,
+  parseEventCursor,
+  validateCancelRequest,
+  validateListPagination,
+} from './scan-parameters.js';
+import {
+  cancellationResponse,
+  eligibilityLimit,
+  eligibilityResponse,
+  findingReviewException,
+  unavailable,
+} from './scan-responses.js';
+import {
+  isTerminalScanState,
+  SCAN_ERROR_FRAME,
+  SCAN_HEARTBEAT_FRAME,
+  SCAN_RETRY_FRAME,
+  scanEventFrame,
+  scanStreamHeaders,
+} from './scan-event-format.js';
 
 const allowed = new Set(['registry-1.docker.io']);
 // Leave time to send a structured response before the browser ingress's 15 s deadline.
 const ELIGIBILITY_DEADLINE_MS = 13_000;
-const unavailable = (failureDetail?: ImageFailureDetail) =>
-  new ServiceUnavailableException({
-    errorCode: 'SCANNER_UNAVAILABLE',
-    ...(failureDetail ? { failureDetail } : {}),
-  });
+
 function dbStillUsable(identity: Readonly<VerifiedDbIdentity> | boolean | undefined): boolean {
   if (!identity || typeof identity !== 'object') {
     return false;
@@ -65,13 +86,6 @@ function dbStillUsable(identity: Readonly<VerifiedDbIdentity> | boolean | undefi
     return false;
   }
 }
-
-type Receipt = { scanId: string; statusUrl: string; eventsUrl: string };
-const receipt = (scanId: string): Receipt => ({
-  scanId,
-  statusUrl: `/api/v1/scans/${scanId}`,
-  eventsUrl: `/api/v1/scans/${scanId}/events`,
-});
 
 @Injectable()
 export class ScansService {
@@ -133,13 +147,10 @@ export class ScansService {
     return suggestion;
   }
   protected eligibilityProfile(reference: ImageReference): ImageSuggestion['eligibility'] {
-    return this.executionBinding(reference)
-      ? 'qualified-exact-profile'
-      : this.acceptsReference(reference)
-        ? reference.repository === 'library/alpine'
-          ? 'alpine-only'
-          : 'isolated-exact-profile'
-        : 'unsupported';
+    const qualified = !!this.executionBinding(reference);
+    const supported = qualified || this.acceptsReference(reference);
+
+    return eligibilityProfileName(reference, { qualified, supported });
   }
 
   protected dbTrustAnchor(): DbTrustAnchor {
@@ -369,15 +380,6 @@ export class ScansService {
   // Unsupported requests count towards the rate limit, but only probes occupy a slot.
   private chargeEligibilityAttempt(identity: Identity) {
     const now = this.eligibilityNow();
-    const limited = (limitReason: 'rate' | 'concurrency' | 'capacity', retryAfterSeconds: number) =>
-      new HttpException(
-        {
-          errorCode: limitReason === 'capacity' ? 'IMAGE_SEARCH_CAPACITY' : 'IMAGE_SEARCH_RATE_LIMITED',
-          limitReason,
-          retryAfterSeconds,
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
     for (const [subject, rate] of this.eligibilityRates) {
       if (!rate.active && rate.until <= now) {
         this.eligibilityRates.delete(subject);
@@ -387,7 +389,7 @@ export class ScansService {
 
     if (!rate) {
       if (this.eligibilityRates.size >= 1024) {
-        throw limited('capacity', 60);
+        throw eligibilityLimit('capacity', 60);
       }
 
       rate = { until: now + 60_000, count: 0, active: 0 };
@@ -402,11 +404,11 @@ export class ScansService {
     }
 
     if (++rate.count > 30) {
-      throw limited('rate', Math.max(1, Math.min(60, Math.ceil((rate.until - now) / 1000))));
+      throw eligibilityLimit('rate', Math.max(1, Math.min(60, Math.ceil((rate.until - now) / 1000))));
     }
 
     if (rate.active >= 2 || this.eligibilityActive >= 8) {
-      throw limited('concurrency', 1);
+      throw eligibilityLimit('concurrency', 1);
     }
 
     return rate;
@@ -417,41 +419,25 @@ export class ScansService {
       throw new ForbiddenException();
     }
 
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      Array.isArray(body) ||
-      Object.keys(body).some((key) => !['imageReference', 'checks'].includes(key))
-    ) {
-      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
-    }
-
-    let request;
-    try {
-      request = parseScanRequest({ ...body, scope: 'image', idempotencyKey: 'eligibility-only' }, allowed);
-    } catch {
-      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
-    }
-
+    const { input, request } = parseEligibilityRequest(body, allowed);
     const rate = this.chargeEligibilityAttempt(identity);
-    const allowedReference = this.acceptsReferenceInput(
-      (body as Record<string, unknown>).imageReference,
-      request.reference,
-    );
-    const sets = allowedReference ? this.allowedCheckSets(request.reference) : [];
+    const allowedReference = this.acceptsReferenceInput(input.imageReference, request.reference);
+    const allowedCheckSets = allowedReference ? this.allowedCheckSets(request.reference) : [];
     const binding = allowedReference ? this.executionBinding(request.reference) : undefined;
-    const result = (eligible: boolean, reason: string, failureDetail?: ImageFailureDetail) => ({
-      imageReference: request.reference.canonical,
-      eligible,
-      ...(failureDetail ? { failureDetail } : {}),
-      eligibility: this.eligibilityProfile(request.reference),
-      allowedCheckSets: sets,
-      ...(binding ? { qualificationId: binding.qualificationId } : {}),
-      reason,
-    });
+    const result = (reason: string, failureDetail?: ImageFailureDetail) =>
+      eligibilityResponse(
+        {
+          imageReference: request.reference.canonical,
+          eligibility: this.eligibilityProfile(request.reference),
+          allowedCheckSets,
+          binding,
+        },
+        reason,
+        failureDetail,
+      );
 
     if (!allowedReference || !this.acceptsChecks(request.reference, request.checks)) {
-      return result(false, 'UNSUPPORTED_SCAN');
+      return result('UNSUPPORTED_SCAN');
     }
 
     rate.active++;
@@ -459,7 +445,6 @@ export class ScansService {
     const controller = new AbortController();
     const timedOut = () =>
       result(
-        false,
         'SCANNER_UNAVAILABLE',
         this.imageFailureDetailsEnabled() ? { reason: 'DEADLINE_EXCEEDED', stage: 'inspection' } : undefined,
       );
@@ -473,42 +458,41 @@ export class ScansService {
     const signal = controller.signal;
     const probe = (async () => {
       if (!this.ledgerStore.ledger || !(await this.readiness())) {
-        return result(false, 'SCANNER_UNAVAILABLE');
+        return result('SCANNER_UNAVAILABLE');
       }
 
       signal.throwIfAborted();
 
       if (request.checks.includes('vuln') && process.env.SCAN_VULN_ENABLED !== 'true') {
-        return result(false, 'DB_UNAVAILABLE');
+        return result('DB_UNAVAILABLE');
       }
 
       const db = request.checks.includes('vuln') ? await this.checkCurrentDb() : undefined;
       signal.throwIfAborted();
 
       if (request.checks.includes('vuln') && (!db || typeof db !== 'object')) {
-        return result(false, 'DB_UNAVAILABLE');
+        return result('DB_UNAVAILABLE');
       }
 
       const pinned = await this.resolveTarget(request.reference, signal);
       signal.throwIfAborted();
 
       if (!this.acceptsPinned(pinned) || !(await this.readiness())) {
-        return result(false, 'SCANNER_UNAVAILABLE');
+        return result('SCANNER_UNAVAILABLE');
       }
 
       signal.throwIfAborted();
 
       if (request.checks.includes('vuln') && !dbStillUsable(db)) {
-        return result(false, 'DB_UNAVAILABLE');
+        return result('DB_UNAVAILABLE');
       }
 
-      return result(true, 'READY');
+      return result('READY');
     })()
       .catch((error) =>
         signal.aborted
           ? timedOut()
           : result(
-              false,
               'SCANNER_UNAVAILABLE',
               this.imageFailureDetailsEnabled() ? imageFailureDetail(error) : undefined,
             ),
@@ -523,36 +507,27 @@ export class ScansService {
     return Promise.race([probe, deadline]);
   }
 
-  cancel(identity: Identity, scanId: string, body: unknown, guard: ScanSessionGuard = (action) => action()) {
-    if (!identity.scope.includes('scan:cancel')) {
-      throw new ForbiddenException();
-    }
-
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0) {
-      throw new BadRequestException({ errorCode: 'INVALID_CANCEL_REQUEST' });
-    }
-
-    if (!/^[a-f0-9-]{36}$/.test(scanId)) {
-      throw new NotFoundException();
-    }
-
+  // Resolve on demand, including for proof fixtures that bypass the constructor.
+  private requireLedger(): ScanLedger {
     const ledger = this.ledgerStore.ledger;
 
     if (!ledger) {
       throw unavailable();
     }
 
+    return ledger;
+  }
+
+  cancel(identity: Identity, scanId: string, body: unknown, guard: ScanSessionGuard = (action) => action()) {
+    if (!identity.scope.includes('scan:cancel')) {
+      throw new ForbiddenException();
+    }
+
+    validateCancelRequest(scanId, body);
+    const ledger = this.requireLedger();
     const outcome = guard(() => ledger.cancel(scanId, identity.subject));
 
-    if (outcome === 'not_found') {
-      throw new NotFoundException();
-    }
-
-    if (outcome === 'conflict') {
-      throw new ConflictException({ errorCode: 'SCAN_TERMINAL' });
-    }
-
-    return { scanId, state: 'cancelled' };
+    return cancellationResponse(scanId, outcome);
   }
 
   list(identity: Identity, cursor: string | undefined, limit: string | undefined) {
@@ -560,26 +535,8 @@ export class ScansService {
       throw new ForbiddenException();
     }
 
-    if (
-      (cursor !== undefined && !/^[1-9]\d{0,14}:[1-9]\d{0,14}$/.test(cursor)) ||
-      (limit !== undefined && !/^(?:[1-9]|[1-9]\d|100)$/.test(limit))
-    ) {
-      throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
-    }
-
-    if (cursor !== undefined) {
-      const [bound, last] = cursor.split(':').map(Number);
-
-      if (!Number.isSafeInteger(bound) || !Number.isSafeInteger(last) || last > bound + 1) {
-        throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
-      }
-    }
-
-    const ledger = this.ledgerStore.ledger;
-
-    if (!ledger) {
-      throw unavailable();
-    }
+    validateListPagination(cursor, limit);
+    const ledger = this.requireLedger();
 
     return ledger.list(identity.subject, cursor, Number(limit ?? 50));
   }
@@ -597,16 +554,8 @@ export class ScansService {
       ledger: ScanLedger,
     ) => T,
   ): T {
-    if (!/^[a-f0-9-]{36}$/.test(scanId)) {
-      throw new NotFoundException();
-    }
-
-    const ledger = this.ledgerStore.ledger;
-
-    if (!ledger) {
-      throw unavailable();
-    }
-
+    assertScanId(scanId);
+    const ledger = this.requireLedger();
     const response = ledger.readStatusSnapshot(scanId, identity.subject, (source) =>
       project(this.projectStatus(ledger, identity, scanId, source), source.archive, ledger),
     );
@@ -624,167 +573,32 @@ export class ScansService {
     scanId: string,
     { scan, createdAt, checks, progress, config, archive }: ScanStatusSnapshot,
   ) {
-    const reviewAvailability =
-      scan.state === 'completed' && this.ledgerStore.findingReviewLedger
-        ? { analystReviewAvailable: true as const }
-        : {};
-    const configCoverage = config
-      ? {
-          check: 'config',
-          coverage: 'image',
-          ...config.config,
-          checksVersion: config.checksVersion,
-          resourcePolicyVersion: config.resourcePolicyVersion,
-          supportedRuleIds: config.supportedRuleIds,
-          completedRuleIds: config.completedRuleIds,
-          findingCount: config.findings.length,
-        }
-      : null;
+    const analystReviewAvailable = scan.state === 'completed' && !!this.ledgerStore.findingReviewLedger;
+    const context = { scanId, scan, createdAt, checks, progress, config, analystReviewAvailable };
+    const configStatus = configCoverage(config);
 
     if (archive) {
-      const perCheck = Object.fromEntries(
-        checks.map((check) => {
-          if (check === 'config') {
-            return [check, configCoverage];
-          }
-
-          const result = archive[check as 'secret' | 'sbom' | 'vuln'];
-
-          return [
-            check,
-            result
-              ? {
-                  check,
-                  coverage: 'image',
-                  outcome: result.outcome,
-                  errorCode:
-                    result.outcome === 'failed'
-                      ? result.reason === 'SCAN_TIMEOUT'
-                        ? 'SCAN_TIMEOUT'
-                        : 'SCAN_FAILED'
-                      : null,
-                  ...(result.outcome !== 'checked' ? { reason: result.reason } : {}),
-                  ...persistedFailureDetail(result),
-                  ...(check === 'secret' && archive.secret?.outcome === 'checked'
-                    ? { findingCount: archive.secret.findings.length }
-                    : {}),
-                  ...(check === 'sbom' && archive.sbom?.outcome === 'checked'
-                    ? { componentCount: archive.sbom.sbom.components.length }
-                    : {}),
-                  ...(check === 'vuln' && archive.vuln?.outcome === 'checked'
-                    ? { findingCount: archive.vuln.findings.length }
-                    : {}),
-                  ...(check === 'vuln' && archive.vuln && archive.vuln.outcome !== 'failed'
-                    ? {
-                        os: archive.vuln.os,
-                        node: archive.vuln.node,
-                        db: archive.vuln.db,
-                        ...archivePolicyMetadata(archive),
-                      }
-                    : {}),
-                  scannerVersion: archive.scannerVersion,
-                  checksVersion: archive.receipt.checksVersion,
-                  checkedAt: new Date(archive.checkedAt).toISOString(),
-                }
-              : null,
-          ];
-        }),
-      );
+      const perCheck = archiveCoverage(checks, archive, configStatus);
       const executionProfile = ledger.executionProfile(scanId);
-      const qualified = !!executionProfile && localReceiptMatches(archive.receipt, archive.scannerVersion);
 
-      return {
-        scanId,
-        ...scan,
-        ...(createdAt ? { createdAt } : {}),
-        ...reviewAvailability,
-        ...(progress ? { progress } : {}),
-        imageReference: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
-        checks,
-        perCheck,
-        ...(config ? { config } : {}),
-        result: checks.length === 1 ? perCheck[checks[0]] : null,
-        imageProfile: {
-          version: archive.receipt.profileVersion,
-          configDigest: archive.receipt.configDigest,
-          resourcePolicyVersion: archive.receipt.resourcePolicyVersion,
-          qualified,
-        },
-        ...(qualified ? { executedQualification: executionProfile } : {}),
-        coverage: 'image',
-        checkedIsNotSafe: true,
-      };
+      return archiveStatus(context, archive, perCheck, executionProfile);
     }
 
-    const sbom = ledger.sbom(scanId, identity.subject);
-    const sbomCoverage =
-      sbom?.outcome === 'checked'
-        ? {
-            check: 'sbom',
-            coverage: sbom.coverage,
-            outcome: sbom.outcome,
-            componentCount: sbom.componentCount,
-            scannerVersion: sbom.scannerVersion,
-            checkedAt: sbom.checkedAt,
-          }
-        : sbom?.outcome === 'failed'
-          ? { check: 'sbom', coverage: sbom.coverage, outcome: sbom.outcome, errorCode: sbom.errorCode }
-          : null;
+    const sbom = pageCoverage({ kind: 'sbom', page: ledger.sbom(scanId, identity.subject) });
     const secret = ledger.result(scanId, identity.subject);
     const vuln = checks.includes('vuln') ? ledger.vuln(scanId, identity.subject, 0, 1) : undefined;
-    const vulnCoverage =
-      vuln?.outcome === 'checked'
-        ? {
-            check: 'vuln',
-            coverage: vuln.coverage,
-            outcome: vuln.outcome,
-            findingCount: vuln.findingCount,
-            scannerVersion: vuln.scannerVersion,
-            checkedAt: vuln.checkedAt,
-            ...(vuln.dbEvidence ? policyMetadata(vuln.dbEvidence) : {}),
-          }
-        : vuln?.outcome === 'failed'
-          ? { check: 'vuln', coverage: vuln.coverage, outcome: vuln.outcome, errorCode: vuln.errorCode }
-          : null;
-    const perCheck = Object.fromEntries(
-      checks.map((check) => [
-        check,
-        check === 'secret'
-          ? (secret ?? null)
-          : check === 'sbom'
-            ? sbomCoverage
-            : check === 'vuln'
-              ? vulnCoverage
-              : configCoverage,
-      ]),
-    );
-    const check = checks.length === 1 ? checks[0] : undefined;
 
-    return {
-      scanId,
-      ...scan,
-      ...(createdAt ? { createdAt } : {}),
-      ...reviewAvailability,
-      ...(progress ? { progress } : {}),
-      ...(config ? { config } : {}),
-      ...(checks.length ? { checks, perCheck } : {}),
-      ...(check ? { check } : {}),
-      result: checks.length === 1 ? perCheck[checks[0]] : null,
-    };
+    return imageStatus(context, {
+      secret: secret ?? null,
+      sbom,
+      vuln: pageCoverage({ kind: 'vuln', page: vuln }),
+      config: configStatus,
+    });
   }
 
-  // Resolve the ledger on demand, including for proof fixtures that bypass the constructor.
   private get reportReader() {
     return new ScanReportReader(
-      () => {
-        const ledger = this.ledgerStore.ledger;
-
-        if (!ledger) {
-          throw unavailable();
-        }
-
-        return ledger;
-      },
+      () => this.requireLedger(),
       () => !!this.ledgerStore.findingReviewLedger,
     );
   }
@@ -864,20 +678,7 @@ export class ScansService {
 
         return action(ledger);
       } catch (error) {
-        if (error instanceof FindingReviewError) {
-          switch (error.kind) {
-            case 'not_found':
-              throw new NotFoundException();
-            case 'invalid':
-              throw new BadRequestException({ errorCode: 'INVALID_ANALYST_REVIEW' });
-            case 'stale':
-              throw new ConflictException({ errorCode: 'ANALYST_REVIEW_STALE' });
-            case 'limit':
-              throw new ConflictException({ errorCode: 'ANALYST_REVIEW_LIMIT' });
-          }
-        }
-
-        throw new ServiceUnavailableException({ errorCode: 'ANALYST_REVIEW_UNAVAILABLE' });
+        throw findingReviewException(error);
       }
     });
   }
@@ -892,26 +693,9 @@ export class ScansService {
     response: ServerResponse,
     guard: ScanSessionGuard = (action) => action(),
   ): void {
-    if (!/^[a-f0-9-]{36}$/.test(scanId)) {
-      throw new NotFoundException();
-    }
-
-    if (
-      lastId !== undefined &&
-      (typeof lastId !== 'string' ||
-        !/^(0|[1-9]\d{0,15})$/.test(lastId) ||
-        !Number.isSafeInteger(Number(lastId)))
-    ) {
-      throw new BadRequestException({ errorCode: 'INVALID_EVENT_ID' });
-    }
-
-    const ledger = this.ledgerStore.ledger;
-
-    if (!ledger) {
-      throw unavailable();
-    }
-
-    let cursor = lastId === undefined ? 0 : Number(lastId);
+    assertScanId(scanId);
+    let cursor = parseEventCursor(lastId);
+    const ledger = this.requireLedger();
     guard(() => undefined);
     // Validate ownership and the cursor before writing any SSE headers. Raw SQLite errors
     // must never escape as HTTP diagnostics, including from later polling callbacks.
@@ -1010,17 +794,13 @@ export class ScansService {
         } // deleted/pruned or no longer visible
 
         for (const event of events) {
-          if (
-            !write(
-              `id: ${event.id}\nevent: scan\ndata: ${JSON.stringify({ scanId, state: event.state, percent: null })}\n\n`,
-            )
-          ) {
+          if (!write(scanEventFrame(scanId, event))) {
             return;
           }
 
           cursor = event.id;
 
-          if (['completed', 'partial', 'failed', 'cancelled'].includes(event.state)) {
+          if (isTerminalScanState(event.state)) {
             end();
 
             return;
@@ -1032,9 +812,7 @@ export class ScansService {
         // Drain full pages before checking the snapshot, so the last event is not lost.
         if (
           events.length < 100 &&
-          ['completed', 'partial', 'failed', 'cancelled'].includes(
-            ledger.state(scanId, identity.subject) ?? '',
-          ) &&
+          isTerminalScanState(ledger.state(scanId, identity.subject)) &&
           ledger.events(scanId, identity.subject, cursor)?.length === 0
         ) {
           end();
@@ -1043,29 +821,22 @@ export class ScansService {
         }
 
         if (Date.now() - lastHeartbeat >= 15_000) {
-          if (!write(': heartbeat\n\n')) {
+          if (!write(SCAN_HEARTBEAT_FRAME)) {
             return;
           }
 
           lastHeartbeat = Date.now();
         }
       } catch {
-        write('event: error\ndata: {"errorCode":"SCANNER_UNAVAILABLE"}\n\n');
+        write(SCAN_ERROR_FRAME);
         end();
       }
     };
     response.on('close', cleanup);
     try {
-      guard(() =>
-        response.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-store',
-          Connection: 'keep-alive',
-          'X-Accel-Buffering': 'no',
-        }),
-      );
+      guard(() => response.writeHead(200, scanStreamHeaders()));
 
-      if (!write('retry: 2000\n\n')) {
+      if (!write(SCAN_RETRY_FRAME)) {
         return;
       }
 

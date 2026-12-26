@@ -83,8 +83,18 @@ export type AdvisoryV1 = {
 export const ADVISORY_FINDING_BYTES = 16_384;
 export const ADVISORY_SCAN_BYTES = 1_048_576;
 const MAX_ASSESSMENTS = 16;
+const MAX_REFERENCES = 8;
 const TITLE_BYTES = 512;
 const DESCRIPTION_BYTES = 4096;
+const cvssFamilies = ['v2', 'v3'] as const;
+const unavailableVectorStates = ['missing', 'invalid', 'unsupported', 'omitted'] as const;
+
+function isMember<T extends string>(choices: readonly T[], value: unknown): value is T {
+  const allowed: readonly string[] = choices;
+
+  return typeof value === 'string' && allowed.includes(value);
+}
+
 export const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 export const plainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null &&
@@ -101,10 +111,7 @@ const exact = (value: unknown, keys: string[]): value is Record<string, unknown>
   plainObject(value) &&
   Object.keys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
-export const sourceId = (value: unknown): SourceId =>
-  typeof value === 'string' && (ADVISORY_SOURCES as readonly string[]).includes(value)
-    ? (value as SourceId)
-    : 'unknown';
+export const sourceId = (value: unknown): SourceId => (isMember(ADVISORY_SOURCES, value) ? value : 'unknown');
 const missing = (): PlainField => ({ value: null, state: 'missing', redacted: false });
 const version = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+~:-]{0,79}$/.test(value);
@@ -230,21 +237,27 @@ export function validV3Vector(value: unknown): value is string {
     })
   );
 }
-function cvss(raw: Record<string, unknown>, family: 'v2' | 'v3'): SourceCvss {
+
+function validScore(score: unknown): score is number {
+  return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 10;
+}
+
+function cvss(raw: Record<string, unknown>, family: SourceCvss['family']): SourceCvss {
   const score = raw[family === 'v3' ? 'V3Score' : 'V2Score'];
-  const vector = raw[family === 'v3' ? 'V3Vector' : 'V2Vector'];
-  const validScore = typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 10;
-  const validVector = family === 'v3' && validV3Vector(vector);
+  const rawVector = raw[family === 'v3' ? 'V3Vector' : 'V2Vector'];
+  const reportedScore = validScore(score) ? score : null;
+  const vector = family === 'v3' && validV3Vector(rawVector) ? rawVector : null;
+  const vectorState = vector !== null ? 'available' : rawVector == null ? 'missing' : 'invalid';
+  const v3Version = vector === null ? null : vector.startsWith('CVSS:3.0/') ? '3.0' : '3.1';
 
   return {
     family,
-    version: family === 'v2' ? '2.0' : validVector ? ((vector as string).slice(5, 8) as '3.0' | '3.1') : null,
-    versionState: family === 'v2' || validVector ? 'available' : vector == null ? 'missing' : 'invalid',
-    reportedScore: validScore ? score : null,
-    scoreState: validScore ? 'available' : score == null ? 'missing' : 'invalid',
-    vector: validVector ? (vector as string) : null,
-    vectorState:
-      family === 'v2' ? 'unsupported' : validVector ? 'available' : vector == null ? 'missing' : 'invalid',
+    version: family === 'v2' ? '2.0' : v3Version,
+    versionState: family === 'v2' ? 'available' : vectorState,
+    reportedScore,
+    scoreState: reportedScore !== null ? 'available' : score == null ? 'missing' : 'invalid',
+    vector,
+    vectorState: family === 'v2' ? 'unsupported' : vectorState,
   };
 }
 
@@ -275,20 +288,36 @@ function stableKey(value: unknown): string {
   );
 }
 
-const compare = (a: unknown, b: unknown): number =>
-  stableKey(a) < stableKey(b) ? -1 : stableKey(a) > stableKey(b) ? 1 : 0;
+const compareKeys = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+function uniqueAssessments(assessments: AdvisoryAssessment[]): AdvisoryAssessment[] {
+  // Keep the last copy of each row. Sort on the same canonical keys used for grouping.
+  const byKey = new Map(assessments.map((row) => [stableKey(row), row]));
+
+  return [...byKey].sort(([a], [b]) => compareKeys(a, b)).map(([, row]) => row);
+}
+
+function hasConflict(
+  assessments: AdvisoryAssessment[],
+  read: (row: AdvisoryAssessment) => string | number | null,
+): boolean {
+  const values = new Set<string>();
+  for (const row of assessments) {
+    const value = read(row);
+
+    if (value !== null) {
+      values.add(stableKey(value));
+    }
+  }
+
+  return values.size > 1;
+}
 
 function hasCvssConflict(assessments: AdvisoryAssessment[]): boolean {
   // Compare each reported field independently within its CVSS family.
-  for (const family of ['v2', 'v3'] as const) {
+  for (const family of cvssFamilies) {
     for (const field of ['reportedScore', 'vector', 'version'] as const) {
-      const values = assessments.flatMap((a) => {
-        const value = a.cvss?.family === family ? a.cvss[field] : null;
-
-        return value == null ? [] : [stableKey(value)];
-      });
-
-      if (new Set(values).size > 1) {
+      if (hasConflict(assessments, (a) => (a.cvss?.family === family ? (a.cvss[field] ?? null) : null))) {
         return true;
       }
     }
@@ -310,28 +339,15 @@ function assessmentConflicts(
       return hasCvssConflict(assessments);
     }
 
-    const values = assessments.flatMap((a) => {
-      const value = key === 'title' || key === 'description' ? a[key].value : a[key];
-
-      return value === null ? [] : [stableKey(value)];
-    });
-
-    return new Set(values).size > 1;
+    return hasConflict(assessments, (a) =>
+      key === 'title' || key === 'description' ? a[key].value : a[key],
+    );
   });
 }
 
-function finalize(
-  assessments: AdvisoryAssessment[],
-  cveId: string,
-  prior: AdvisoryV1['limitations'] = [],
-  priorConflicts: AdvisoryV1['conflicts'] = [],
-  unknown = false,
-  bound = true,
-): AdvisoryV1 {
-  const unique = [...new Map(assessments.map((a) => [stableKey(a), a])).values()].sort(compare);
-  const found = assessmentConflicts(unique, priorConflicts);
+function assessmentLimits(assessments: AdvisoryAssessment[], prior: AdvisoryV1['limitations']) {
   const limits = new Set(prior);
-  for (const a of unique) {
+  for (const a of assessments) {
     if (a.title.redacted || a.description.redacted) {
       limits.add('redaction');
     }
@@ -349,12 +365,25 @@ function finalize(
     }
   }
 
-  if (bound && unique.length > MAX_ASSESSMENTS) {
+  return limits;
+}
+
+type AdvisoryGroup = Pick<AdvisoryV1, 'assessments' | 'limitations'> &
+  Partial<Pick<AdvisoryV1, 'conflicts' | 'conflictState'>>;
+
+function finalize(cveId: string, group: AdvisoryGroup, stage: 'collect' | 'allocate'): AdvisoryV1 {
+  // Conflicts and limitations cover every source, even if allocation discards rows.
+  const { assessments, limitations: prior, conflicts: priorConflicts = [], conflictState } = group;
+  const unique = uniqueAssessments(assessments);
+  const found = assessmentConflicts(unique, priorConflicts);
+  const limits = assessmentLimits(unique, prior);
+  const truncated = stage === 'allocate' && unique.length > MAX_ASSESSMENTS;
+
+  if (truncated) {
     limits.add('assessment_limit');
-    unknown = true;
   }
 
-  const kept = bound ? unique.slice(0, MAX_ASSESSMENTS) : unique;
+  const kept = truncated ? unique.slice(0, MAX_ASSESSMENTS) : unique;
 
   return {
     schemaVersion: 1,
@@ -362,9 +391,108 @@ function finalize(
     assessments: kept,
     references: references(cveId, kept),
     conflicts: found,
-    conflictState: unknown ? 'unknown' : found.length ? 'present' : 'none',
+    conflictState: conflictState === 'unknown' || truncated ? 'unknown' : found.length ? 'present' : 'none',
     limitations: limitations.filter((l) => limits.has(l)),
   };
+}
+
+type SourceRows = {
+  provenanceRef: string;
+  assessments: AdvisoryAssessment[];
+  invalidMetadata: boolean;
+};
+
+// Each observation has its own fields even when the source IDs agree.
+function addAssessment(rows: SourceRows, source: SourceId): AdvisoryAssessment {
+  const row: AdvisoryAssessment = {
+    source,
+    provenanceRef: rows.provenanceRef,
+    title: missing(),
+    description: missing(),
+    language: null,
+    severity: null,
+    fixedVersion: null,
+    cvss: null,
+  };
+  rows.assessments.push(row);
+
+  return row;
+}
+
+function collectMainMetadata(raw: Record<string, unknown>, rows: SourceRows) {
+  const main = addAssessment(rows, plainObject(raw.DataSource) ? sourceId(raw.DataSource.ID) : 'unknown');
+  main.title = normalizePlain(raw.Title, TITLE_BYTES);
+  main.description = normalizePlain(raw.Description, DESCRIPTION_BYTES);
+  main.language = language(raw.Language) ? raw.Language : null;
+  main.fixedVersion = version(raw.FixedVersion) ? raw.FixedVersion : null;
+  const rating = addAssessment(rows, sourceId(raw.SeveritySource));
+  rating.severity = isMember(severities, raw.Severity) ? raw.Severity : null;
+
+  rows.invalidMetadata ||=
+    (raw.Language != null && !language(raw.Language)) ||
+    (raw.FixedVersion != null && raw.FixedVersion !== '' && !version(raw.FixedVersion)) ||
+    (raw.DataSource != null && (!plainObject(raw.DataSource) || sourceId(raw.DataSource.ID) === 'unknown')) ||
+    (raw.SeveritySource != null && sourceId(raw.SeveritySource) === 'unknown');
+}
+
+function metadataEntries(raw: Record<string, unknown>, key: 'VendorSeverity' | 'CVSS', rows: SourceRows) {
+  if (raw[key] == null) {
+    return [];
+  }
+
+  if (!plainObject(raw[key])) {
+    rows.invalidMetadata = true;
+
+    return [];
+  }
+
+  return Object.entries(raw[key]);
+}
+
+function collectVendorSeverities(raw: Record<string, unknown>, rows: SourceRows) {
+  for (const [name, score] of metadataEntries(raw, 'VendorSeverity', rows)) {
+    const source = sourceId(name);
+
+    if (
+      source === 'unknown' ||
+      typeof score !== 'number' ||
+      !Number.isInteger(score) ||
+      score < 0 ||
+      score > 4
+    ) {
+      rows.invalidMetadata = true;
+      continue;
+    }
+
+    addAssessment(rows, source).severity = severities[score];
+  }
+}
+
+function collectCvss(raw: Record<string, unknown>, rows: SourceRows) {
+  for (const [name, data] of metadataEntries(raw, 'CVSS', rows)) {
+    if (!plainObject(data)) {
+      rows.invalidMetadata = true;
+      continue;
+    }
+
+    // Unknown CVSS sources retain their observations under 'unknown'.
+    const source = sourceId(name);
+
+    if (source === 'unknown') {
+      rows.invalidMetadata = true;
+    }
+
+    const keys = Object.keys(data);
+    for (const family of cvssFamilies) {
+      if (keys.some((key) => key.startsWith(family === 'v3' ? 'V3' : 'V2'))) {
+        addAssessment(rows, source).cvss = cvss(data, family);
+      }
+    }
+
+    if (keys.some((key) => !['V2Score', 'V2Vector', 'V3Score', 'V3Vector'].includes(key))) {
+      rows.invalidMetadata = true;
+    }
+  }
 }
 
 export function normalizeAdvisory(
@@ -372,98 +500,31 @@ export function normalizeAdvisory(
   provenanceRef: string,
   cveId: string,
 ): AdvisoryV1 {
-  const base = (source: SourceId): AdvisoryAssessment => ({
-    source,
-    provenanceRef,
-    title: missing(),
-    description: missing(),
-    language: null,
-    severity: null,
-    fixedVersion: null,
-    cvss: null,
-  });
-  const main = base(plainObject(raw.DataSource) ? sourceId(raw.DataSource.ID) : 'unknown');
-  main.title = normalizePlain(raw.Title, TITLE_BYTES);
-  main.description = normalizePlain(raw.Description, DESCRIPTION_BYTES);
-  main.language = language(raw.Language) ? raw.Language : null;
-  main.fixedVersion = version(raw.FixedVersion) ? raw.FixedVersion : null;
-  const severity = base(sourceId(raw.SeveritySource));
-  severity.severity = severities.includes(raw.Severity as Severity) ? (raw.Severity as Severity) : null;
-  const rows = [main, severity];
-  const invalid: AdvisoryV1['limitations'] = [];
+  const rows: SourceRows = { provenanceRef, assessments: [], invalidMetadata: false };
+  collectMainMetadata(raw, rows);
+  collectVendorSeverities(raw, rows);
+  collectCvss(raw, rows);
 
-  if (
-    (raw.Language != null && !language(raw.Language)) ||
-    (raw.FixedVersion != null && raw.FixedVersion !== '' && !version(raw.FixedVersion)) ||
-    (raw.DataSource != null && (!plainObject(raw.DataSource) || sourceId(raw.DataSource.ID) === 'unknown')) ||
-    (raw.SeveritySource != null && sourceId(raw.SeveritySource) === 'unknown')
-  ) {
-    invalid.push('invalid_metadata');
-  }
-
-  if (raw.VendorSeverity != null) {
-    if (!plainObject(raw.VendorSeverity)) {
-      invalid.push('invalid_metadata');
-    } else {
-      for (const [source, score] of Object.entries(raw.VendorSeverity)) {
-        if (
-          sourceId(source) === 'unknown' ||
-          !Number.isInteger(score) ||
-          (score as number) < 0 ||
-          (score as number) > 4
-        ) {
-          invalid.push('invalid_metadata');
-          continue;
-        }
-
-        const row = base(sourceId(source));
-        row.severity = severities[score as number];
-        rows.push(row);
-      }
-    }
-  }
-
-  if (raw.CVSS != null) {
-    if (!plainObject(raw.CVSS)) {
-      invalid.push('invalid_metadata');
-    } else {
-      for (const [source, data] of Object.entries(raw.CVSS)) {
-        if (!plainObject(data)) {
-          invalid.push('invalid_metadata');
-          continue;
-        }
-
-        if (sourceId(source) === 'unknown') {
-          invalid.push('invalid_metadata');
-        }
-
-        for (const family of ['v2', 'v3'] as const) {
-          if (Object.keys(data).some((key) => key.startsWith(family === 'v3' ? 'V3' : 'V2'))) {
-            const row = base(sourceId(source));
-            row.cvss = cvss(data, family);
-            rows.push(row);
-          }
-        }
-
-        if (Object.keys(data).some((key) => !['V2Score', 'V2Vector', 'V3Score', 'V3Vector'].includes(key))) {
-          invalid.push('invalid_metadata');
-        }
-      }
-    }
-  }
-
-  return finalize(rows, cveId, invalid, [], false, false);
-}
-export function mergeAdvisories(a: AdvisoryV1, b: AdvisoryV1, cveId: string): AdvisoryV1 {
   return finalize(
-    [...a.assessments, ...b.assessments],
     cveId,
-    [...a.limitations, ...b.limitations],
-    [...a.conflicts, ...b.conflicts],
-    a.conflictState === 'unknown' || b.conflictState === 'unknown',
-    false,
+    { assessments: rows.assessments, limitations: rows.invalidMetadata ? ['invalid_metadata'] : [] },
+    'collect',
   );
 }
+
+export function mergeAdvisories(a: AdvisoryV1, b: AdvisoryV1, cveId: string): AdvisoryV1 {
+  return finalize(
+    cveId,
+    {
+      assessments: [...a.assessments, ...b.assessments],
+      limitations: [...a.limitations, ...b.limitations],
+      conflicts: [...a.conflicts, ...b.conflicts],
+      conflictState: a.conflictState === 'unknown' || b.conflictState === 'unknown' ? 'unknown' : undefined,
+    },
+    'collect',
+  );
+}
+
 export function omittedAdvisory(reason: 'finding_budget' | 'scan_budget' | 'report_budget'): AdvisoryV1 {
   return {
     schemaVersion: 1,
@@ -475,36 +536,29 @@ export function omittedAdvisory(reason: 'finding_budget' | 'scan_budget' | 'repo
     limitations: [reason],
   };
 }
+
 type FindingWithAdvisory = { findingId: string; cveId: string; advisory?: AdvisoryV1 | null };
+const arrayOverhead = (length: number) => 2 + Math.max(0, length - 1);
+
 export function allocateAdvisoryBudget<T extends FindingWithAdvisory>(findings: T[]): T[] {
   const copies = findings.map((f) => ({ ...f }));
   // Reserve every compact omission first, so the limit is never exceeded by later rows.
-  let used =
-    2 +
-    Math.max(0, copies.length - 1) +
-    copies.reduce((n, f) => n + (f.advisory ? jsonBytes(omittedAdvisory('scan_budget')) : 0), 0);
-  for (const f of [...copies].sort((a, b) =>
-    a.findingId < b.findingId ? -1 : a.findingId > b.findingId ? 1 : 0,
-  )) {
+  const reserved = jsonBytes(omittedAdvisory('scan_budget'));
+  let used = copies.reduce((n, f) => n + (f.advisory ? reserved : 0), arrayOverhead(copies.length));
+  for (const f of [...copies].sort((a, b) => compareKeys(a.findingId, b.findingId))) {
     if (!f.advisory) {
       continue;
     }
 
     if (f.advisory.state === 'available') {
-      f.advisory = finalize(
-        f.advisory.assessments,
-        f.cveId,
-        f.advisory.limitations,
-        f.advisory.conflicts,
-        f.advisory.conflictState === 'unknown',
-      );
+      f.advisory = finalize(f.cveId, f.advisory, 'allocate');
     }
 
     if (jsonBytes(f) > ADVISORY_FINDING_BYTES) {
       f.advisory = omittedAdvisory('finding_budget');
     }
 
-    const delta = jsonBytes(f.advisory) - jsonBytes(omittedAdvisory('scan_budget'));
+    const delta = jsonBytes(f.advisory) - reserved;
 
     if (used + delta > ADVISORY_SCAN_BYTES) {
       f.advisory = omittedAdvisory('scan_budget');
@@ -515,6 +569,7 @@ export function allocateAdvisoryBudget<T extends FindingWithAdvisory>(findings: 
 
   return copies;
 }
+
 function invalid(): never {
   throw new TypeError('Invalid vulnerability advisory');
 }
@@ -534,13 +589,12 @@ function plainArray(value: unknown): value is unknown[] {
 }
 
 function orderedUnique(value: unknown, allowed: readonly string[]): value is string[] {
+  const order: readonly unknown[] = allowed;
+
   return (
     plainArray(value) &&
     value.every(
-      (item, i) =>
-        typeof item === 'string' &&
-        allowed.includes(item) &&
-        (i === 0 || allowed.indexOf(value[i - 1] as string) < allowed.indexOf(item)),
+      (item, i) => isMember(allowed, item) && (i === 0 || order.indexOf(value[i - 1]) < order.indexOf(item)),
     )
   );
 }
@@ -548,7 +602,7 @@ function orderedUnique(value: unknown, allowed: readonly string[]): value is str
 function validatePlain(value: unknown, max: number): void {
   if (
     !exact(value, ['value', 'state', 'redacted']) ||
-    !(states as readonly unknown[]).includes(value.state) ||
+    !isMember(states, value.state) ||
     typeof value.redacted !== 'boolean'
   ) {
     invalid();
@@ -583,22 +637,15 @@ function validateCvss(c: unknown): void {
       'vector',
       'vectorState',
     ]) ||
-    !['v2', 'v3'].includes(c.family as string) ||
-    !['available', 'missing', 'invalid'].includes(c.scoreState as string) ||
-    !(states as readonly unknown[]).includes(c.vectorState) ||
-    !(states as readonly unknown[]).includes(c.versionState)
+    !isMember(cvssFamilies, c.family) ||
+    !isMember(['available', 'missing', 'invalid'], c.scoreState) ||
+    !isMember(states, c.vectorState) ||
+    !isMember(states, c.versionState)
   ) {
     invalid();
   }
 
-  if (
-    c.scoreState === 'available'
-      ? typeof c.reportedScore !== 'number' ||
-        !Number.isFinite(c.reportedScore) ||
-        c.reportedScore < 0 ||
-        c.reportedScore > 10
-      : c.reportedScore !== null
-  ) {
+  if (c.scoreState === 'available' ? !validScore(c.reportedScore) : c.reportedScore !== null) {
     invalid();
   }
 
@@ -612,20 +659,79 @@ function validateCvss(c: unknown): void {
       invalid();
     }
   } else if (c.vectorState === 'available') {
-    if (
-      !validV3Vector(c.vector) ||
-      c.version !== c.vector.slice(5, 8) ||
-      c.versionState !== 'available'
-    ) {
+    if (!validV3Vector(c.vector) || c.version !== c.vector.slice(5, 8) || c.versionState !== 'available') {
       invalid();
     }
   } else if (
     c.vector !== null ||
     c.version !== null ||
-    !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.vectorState as string) ||
-    !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.versionState as string)
+    !isMember(unavailableVectorStates, c.vectorState) ||
+    !isMember(unavailableVectorStates, c.versionState)
   ) {
     invalid();
+  }
+}
+
+function validateAssessment(row: unknown): asserts row is AdvisoryAssessment {
+  if (
+    !exact(row, [
+      'source',
+      'provenanceRef',
+      'title',
+      'description',
+      'language',
+      'severity',
+      'fixedVersion',
+      'cvss',
+    ]) ||
+    !isMember(ADVISORY_SOURCES, row.source) ||
+    typeof row.provenanceRef !== 'string' ||
+    !/^target-[a-f0-9]{64}$/.test(row.provenanceRef) ||
+    (row.language !== null && !language(row.language)) ||
+    (row.severity !== null && !isMember(severities, row.severity)) ||
+    (row.fixedVersion !== null && !version(row.fixedVersion))
+  ) {
+    invalid();
+  }
+
+  validatePlain(row.title, TITLE_BYTES);
+  validatePlain(row.description, DESCRIPTION_BYTES);
+
+  if (row.cvss !== null) {
+    validateCvss(row.cvss);
+  }
+}
+
+function validateAssessments(rows: unknown[]): asserts rows is AdvisoryAssessment[] {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    validateAssessment(row);
+    const key = stableKey(row);
+
+    if (seen.has(key)) {
+      invalid();
+    }
+
+    seen.add(key);
+  }
+}
+
+function validateReferences(refs: unknown[], allowed: AdvisoryReference[]) {
+  let previous = -1;
+  for (const ref of refs) {
+    if (!exact(ref, ['kind', 'authority', 'url'])) {
+      invalid();
+    }
+
+    const index = allowed.findIndex(
+      (r) => r.kind === ref.kind && r.authority === ref.authority && r.url === ref.url,
+    );
+
+    if (index <= previous) {
+      invalid();
+    }
+
+    previous = index;
   }
 }
 
@@ -641,14 +747,14 @@ export function validateAdvisory(value: unknown, cveId: string): asserts value i
       'limitations',
     ]) ||
     value.schemaVersion !== 1 ||
-    !['available', 'omitted'].includes(value.state as string) ||
+    !isMember(['available', 'omitted'], value.state) ||
     !plainArray(value.assessments) ||
     value.assessments.length > MAX_ASSESSMENTS ||
     !plainArray(value.references) ||
-    value.references.length > 8 ||
+    value.references.length > MAX_REFERENCES ||
     !orderedUnique(value.conflicts, conflicts) ||
     !orderedUnique(value.limitations, limitations) ||
-    !['none', 'present', 'unknown'].includes(value.conflictState as string)
+    !isMember(['none', 'present', 'unknown'], value.conflictState)
   ) {
     invalid();
   }
@@ -660,84 +766,32 @@ export function validateAdvisory(value: unknown, cveId: string): asserts value i
     invalid();
   }
 
-  if (value.state === 'omitted') {
-    if (
-      value.assessments.length ||
+  if (
+    value.state === 'omitted' &&
+    (value.assessments.length ||
       value.references.length ||
       value.conflicts.length ||
       value.conflictState !== 'unknown' ||
-      !value.limitations.some((l) => ['finding_budget', 'scan_budget', 'report_budget'].includes(l))
-    ) {
-      invalid();
-    }
+      !value.limitations.some((l) => ['finding_budget', 'scan_budget', 'report_budget'].includes(l)))
+  ) {
+    invalid();
   }
 
-  const seen = new Set<string>();
-  for (const a of value.assessments) {
-    if (
-      !exact(a, [
-        'source',
-        'provenanceRef',
-        'title',
-        'description',
-        'language',
-        'severity',
-        'fixedVersion',
-        'cvss',
-      ]) ||
-      !(ADVISORY_SOURCES as readonly unknown[]).includes(a.source) ||
-      typeof a.provenanceRef !== 'string' ||
-      !/^target-[a-f0-9]{64}$/.test(a.provenanceRef) ||
-      (a.language !== null && !language(a.language)) ||
-      (a.severity !== null && !severities.includes(a.severity as Severity)) ||
-      (a.fixedVersion !== null && !version(a.fixedVersion))
-    ) {
-      invalid();
-    }
-
-    validatePlain(a.title, TITLE_BYTES);
-    validatePlain(a.description, DESCRIPTION_BYTES);
-
-    if (a.cvss !== null) {
-      validateCvss(a.cvss);
-    }
-
-    const key = stableKey(a);
-
-    if (seen.has(key)) {
-      invalid();
-    }
-
-    seen.add(key);
-  }
-  const allowed = references(cveId, value.assessments as AdvisoryAssessment[]);
-  let previous = -1;
-  for (const ref of value.references) {
-    if (!exact(ref, ['kind', 'authority', 'url'])) {
-      invalid();
-    }
-
-    const index = allowed.findIndex(
-      (r) => r.kind === ref.kind && r.authority === ref.authority && r.url === ref.url,
-    );
-
-    if (index <= previous) {
-      invalid();
-    }
-
-    previous = index;
-  }
+  validateAssessments(value.assessments);
+  const allowed = references(cveId, value.assessments);
+  validateReferences(value.references, allowed);
 
   if (jsonBytes(value) > ADVISORY_FINDING_BYTES) {
     invalid();
   }
 }
+
 export function validateAdvisoryBudget(findings: FindingWithAdvisory[]): void {
   if (!plainArray(findings)) {
     invalid();
   }
 
-  let bytes = 2 + Math.max(0, findings.length - 1);
+  let bytes = arrayOverhead(findings.length);
   for (const finding of findings) {
     if (!plainObject(finding)) {
       invalid();

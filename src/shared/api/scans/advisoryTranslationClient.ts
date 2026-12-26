@@ -1,6 +1,7 @@
-import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { scanSession } from '@/shared/api/auth/scanSession';
+import { currentLlmSession, startLlmRequest } from './llmRequest';
 import { BROWSER_SCANS_PATH } from './scanTransport';
-
+import { decodeJsonChunks } from './responseBytes';
 import { chatBindingSchema } from './llmChatContract';
 import { assertPlainWire } from './vulnAdvisory';
 import {
@@ -97,12 +98,30 @@ export function translationErrorMessage(error: unknown, operation: 'read' | 'tra
   return 'Не удалось получить проверенный перевод.';
 }
 
-export function createAdvisoryTranslationClient(session = scanSession(), fetcher: typeof fetch = fetch) {
-  const current = () => {
-    const now = scanSession();
+function translationResponseError(response: Response, value: unknown, translationForbidden: boolean) {
+  // Only the exact translation POST rejection is more specific than an access denial.
+  if (translationForbidden) {
+    const error = translationConsentErrorSchema.safeParse(value);
 
-    return !!session.subject && now.subject === session.subject && now.generation === session.generation;
-  };
+    return new TranslationError(error.success ? error.data.errorCode : 'ACCESS');
+  }
+
+  const error = llmJsonErrorSchema.safeParse(value);
+
+  if (
+    !error.success ||
+    error.data.errorCode === 'LLM_CONSENT_REQUIRED' ||
+    !validLlmErrorStatus(error.data, response.status)
+  ) {
+    return new TranslationError('INVALID');
+  }
+
+  return new TranslationError(error.data.errorCode, error.data.providerFailure);
+}
+
+export function createAdvisoryTranslationClient(session = scanSession(), fetcher: typeof fetch = fetch) {
+  const current = () => currentLlmSession(session);
+
   async function request(
     scanId: string,
     endpoint: string,
@@ -117,34 +136,11 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       throw new TranslationError('SESSION');
     }
 
-    const controller = new AbortController();
-    let timedOut = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const abort = () => controller.abort();
-    const unsubscribe = subscribeScanSession(abort);
-    signal.addEventListener('abort', abort, { once: true });
+    const controller = startLlmRequest(signal, body ? 105_000 : 40_000, (timedOut) => {
+      void reader?.cancel().catch(() => {});
 
-    if (signal.aborted) {
-      abort();
-    }
-
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        abort();
-      },
-      body ? 105_000 : 40_000,
-    );
-    const stopped = new Promise<never>((_, reject) => {
-      const stop = () => {
-        void reader?.cancel().catch(() => {});
-        reject(new TranslationError(!current() ? 'SESSION' : timedOut ? 'TIMEOUT' : 'ABORTED'));
-      };
-      controller.signal.addEventListener('abort', stop, { once: true });
-
-      if (controller.signal.aborted) {
-        stop();
-      }
+      return new TranslationError(!current() ? 'SESSION' : timedOut ? 'TIMEOUT' : 'ABORTED');
     });
     const operation = async () => {
       if (controller.signal.aborted) {
@@ -169,17 +165,20 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         (!translationForbidden && [401, 403, 404].includes(response.status))
       ) {
         void response.body?.cancel().catch(() => {});
-        throw new TranslationError(
-          !current() || response.status === 401
-            ? 'SESSION'
-            : controller.signal.aborted
-              ? 'ABORTED'
-              : response.status === 403
-                ? 'ACCESS'
-                : endpoint === 'translation/readiness'
-                  ? 'REPORT_UNAVAILABLE'
-                  : 'STALE',
-        );
+
+        if (!current() || response.status === 401) {
+          throw new TranslationError('SESSION');
+        }
+
+        if (controller.signal.aborted) {
+          throw new TranslationError('ABORTED');
+        }
+
+        if (response.status === 403) {
+          throw new TranslationError('ACCESS');
+        }
+
+        throw new TranslationError(endpoint === 'translation/readiness' ? 'REPORT_UNAVAILABLE' : 'STALE');
       }
 
       const limit = response.ok && endpoint !== 'translation/readiness' ? 65536 : 8192;
@@ -226,13 +225,7 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         throw new TranslationError('INVALID');
       }
 
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-      }
-      const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      const value = decodeJsonChunks(chunks, size);
       assertPlainWire(value);
 
       if (!current() || controller.signal.aborted) {
@@ -240,36 +233,17 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       }
 
       if (!response.ok) {
-        // Only the exact translation POST rejection is more specific than an access denial.
-        if (translationForbidden) {
-          const error = translationConsentErrorSchema.safeParse(value);
-          throw new TranslationError(error.success ? error.data.errorCode : 'ACCESS');
-        }
-
-        const error = llmJsonErrorSchema.safeParse(value);
-
-        if (
-          !error.success ||
-          error.data.errorCode === 'LLM_CONSENT_REQUIRED' ||
-          !validLlmErrorStatus(error.data, response.status)
-        ) {
-          throw new TranslationError('INVALID');
-        }
-
-        throw new TranslationError(error.data.errorCode, error.data.providerFailure);
+        throw translationResponseError(response, value, translationForbidden);
       }
 
       return value;
     };
     try {
-      return await Promise.race([operation(), stopped]);
+      return await Promise.race([operation(), controller.stopped]);
     } catch (error) {
       throw error instanceof TranslationError ? error : new TranslationError('INVALID');
     } finally {
-      clearTimeout(timer);
-      unsubscribe();
-      signal.removeEventListener('abort', abort);
-      controller.abort();
+      controller.dispose();
       void reader?.cancel().catch(() => {});
     }
   }

@@ -1,19 +1,19 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Upload, X } from 'lucide-react';
 import type { LiveContext } from '@/features/scans/liveScanContext';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
 import { Button } from '@/shared/ui/actions/Button';
 import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
-import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import '@/shared/ui/dialogs/scan-info-dialog.css';
-import { saveImageCommand, type Attachment, type Selection } from '../../model/archiveInput';
-import { useArchiveUpload } from '../../model/useArchiveUpload';
+import type { Attachment } from '../../model/archiveInput';
+import { optionalAttachments } from '../../model/archiveSubmission';
+import { useArchiveForm } from '../../model/useArchiveForm';
+import { UploadActions } from '../UploadActions/UploadActions';
 import { UploadField } from '../UploadField/UploadField';
 import './archive-upload.css';
 
 type Props = { scope: LiveContext['scope']; disabled: boolean };
-const optional = ['dockerfile', 'signature'] as const;
 
 export function ArchiveUpload({ scope, disabled }: Props) {
   const session = useScanSession();
@@ -42,19 +42,8 @@ function ArchiveDialog({ scope }: Pick<Props, 'scope'>) {
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const extras = useRef<HTMLDetailsElement>(null);
-  const launch = useRef<HTMLButtonElement>(null);
-  const [name, setName] = useState('');
-  const [validateName, setValidateName] = useState(false);
-  const [files, setFiles] = useState<Record<Attachment, Selection>>({
-    archive: {},
-    dockerfile: {},
-    signature: {},
-  });
-  const upload = useArchiveUpload(scope);
-  const pending = upload.progress !== null;
-  const command = saveImageCommand(name);
-  const invalidName = validateName && !command;
-  const count = optional.filter((kind) => files[kind].file).length;
+  const form = useArchiveForm(scope);
+  const { name, command, invalidName, files, count, pending, upload } = form;
 
   function field(kind: Attachment) {
     return (
@@ -63,10 +52,7 @@ function ArchiveDialog({ scope }: Pick<Props, 'scope'>) {
         kind={kind}
         selection={files[kind]}
         disabled={pending}
-        onChange={(selection) => {
-          upload.clearFeedback();
-          setFiles((previous) => ({ ...previous, [kind]: selection }));
-        }}
+        onChange={(selection) => form.changeFile(kind, selection)}
       />
     );
   }
@@ -74,46 +60,23 @@ function ArchiveDialog({ scope }: Pick<Props, 'scope'>) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending) {
+    const invalid = form.submit();
+
+    if (!invalid) {
       return;
     }
 
-    setValidateName(true);
-
-    if (!command) {
+    if (invalid === 'name') {
       nameInput.current?.focus();
 
       return;
     }
 
-    if (!files.archive.file) {
-      if (!files.archive.error) {
-        setFiles({ ...files, archive: { error: 'Выберите архив .tar.' } });
-      }
-
-      event.currentTarget.querySelector<HTMLButtonElement>('[name="archive"]')?.focus();
-
-      return;
+    if (invalid !== 'archive' && extras.current) {
+      extras.current.open = true;
     }
 
-    const invalid = optional.find((kind) => files[kind].error);
-
-    if (invalid) {
-      if (extras.current) {
-        extras.current.open = true;
-      }
-
-      event.currentTarget.querySelector<HTMLButtonElement>(`[name="${invalid}"]`)?.focus();
-
-      return;
-    }
-
-    void upload.submit({
-      imageReference: name,
-      archive: files.archive.file,
-      dockerfile: files.dockerfile.file,
-      signature: files.signature.file,
-    });
+    event.currentTarget.querySelector<HTMLButtonElement>(`[name="${invalid}"]`)?.focus();
   }
 
   return (
@@ -152,15 +115,8 @@ function ArchiveDialog({ scope }: Pick<Props, 'scope'>) {
             value={name}
             aria-invalid={invalidName}
             aria-describedby={invalidName ? `${id}-error` : undefined}
-            onBlur={() => {
-              if (name) {
-                setValidateName(true);
-              }
-            }}
-            onChange={(event) => {
-              upload.clearFeedback();
-              setName(event.target.value);
-            }}
+            onBlur={form.blurName}
+            onChange={form.changeName}
           />
           {invalidName && (
             <p id={`${id}-error`} role="alert">
@@ -177,39 +133,17 @@ function ArchiveDialog({ scope }: Pick<Props, 'scope'>) {
         {field('archive')}
         <details ref={extras}>
           <summary>Дополнительные файлы{count ? ` (${count})` : ''}</summary>
-          {optional.map(field)}
+          {optionalAttachments.map(field)}
         </details>
         <Dialog.Description className={pending ? 'sr-only' : undefined}>
           Файлы отправятся на сервер и будут удалены после анализа.
         </Dialog.Description>
-        {pending && (
-          <div className="archive-upload__progress">
-            <InlineStatus>
-              {upload.progress === 100 ? 'Ожидаем подтверждения…' : `Загрузка: ${upload.progress}%`}
-            </InlineStatus>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={(event) => {
-                if (event.currentTarget === document.activeElement) {
-                  launch.current?.focus();
-                }
-
-                upload.cancel();
-              }}
-            >
-              {upload.progress === 100 ? 'Прекратить ожидание' : 'Отменить загрузку'}
-            </Button>
-            <progress aria-label="Загрузка файлов" value={upload.progress ?? 0} max={100} />
-          </div>
-        )}
-        {upload.sentWithoutConfirmation && (
-          <InlineStatus>Файлы уже отправлены. Проверьте историю перед повторным запуском.</InlineStatus>
-        )}
-        {upload.error && <p role="alert">{upload.error}</p>}
-        <Button ref={launch} type="submit" aria-disabled={pending || undefined}>
-          Запустить проверку
-        </Button>
+        <UploadActions
+          progress={upload.progress}
+          cancel={upload.cancel}
+          sentWithoutConfirmation={upload.sentWithoutConfirmation}
+          error={upload.error}
+        />
       </form>
     </Dialog.Content>
   );

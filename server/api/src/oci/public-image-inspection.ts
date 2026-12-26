@@ -66,6 +66,10 @@ function descriptor(
   );
 }
 
+function supportedPlatform(platform: Record<string, unknown>): boolean {
+  return platform.os === 'linux' && platform.architecture === 'amd64' && platform.variant === undefined;
+}
+
 function selectedManifestSize(data: Record<string, unknown>): number {
   if (
     !Array.isArray(data.manifests) ||
@@ -77,11 +81,7 @@ function selectedManifestSize(data: Record<string, unknown>): number {
   }
 
   const matches = data.manifests.filter(
-    (item) =>
-      publicObject(item.platform) &&
-      item.platform.os === 'linux' &&
-      item.platform.architecture === 'amd64' &&
-      item.platform.variant === undefined,
+    (item) => publicObject(item.platform) && supportedPlatform(item.platform),
   );
 
   if (!matches.length) {
@@ -210,38 +210,93 @@ export function publicImageInspectionFetch(
   );
 }
 
+function canonicalReference(reference: ImageReference): ImageReference {
+  if (
+    !publicObject(reference) ||
+    reference.registry !== 'registry-1.docker.io' ||
+    !validPublicRepository(reference.repository) ||
+    typeof reference.canonical !== 'string'
+  ) {
+    return reject();
+  }
+
+  const parsed = parseImageReference(reference.canonical, new Set(['registry-1.docker.io']));
+
+  if (
+    parsed.registry !== reference.registry ||
+    parsed.repository !== reference.repository ||
+    parsed.selector !== reference.selector ||
+    parsed.canonical !== reference.canonical
+  ) {
+    return reject();
+  }
+
+  return parsed;
+}
+
+function inspectConfig(data: Record<string, unknown>, layerCount: number): void {
+  if (!supportedPlatform(data)) {
+    return reject({ reason: 'PLATFORM_UNSUPPORTED', stage: 'inspection' });
+  }
+
+  const { rootfs } = data;
+
+  if (
+    !publicObject(rootfs) ||
+    rootfs.type !== 'layers' ||
+    !Array.isArray(rootfs.diff_ids) ||
+    rootfs.diff_ids.length !== layerCount ||
+    rootfs.diff_ids.some((value) => !publicDigest(value))
+  ) {
+    return reject();
+  }
+}
+
+function manifestKind(data: Record<string, unknown>, type: string): 'index' | 'image' {
+  if (data.schemaVersion !== 2 || data.artifactType !== undefined || data.subject !== undefined) {
+    return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
+  }
+
+  if (data.mediaType !== undefined && data.mediaType !== type) {
+    return reject();
+  }
+
+  if (indexTypes.has(type)) {
+    return 'index';
+  }
+
+  if (manifestTypes.has(type)) {
+    return 'image';
+  }
+
+  return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
+}
+
+function inspectImageManifest(data: Record<string, unknown>) {
+  if (!Array.isArray(data.layers) || !data.layers.length) {
+    return reject();
+  }
+
+  if (data.layers.length > L.maxLayers) {
+    return resource('layers');
+  }
+
+  const configEvidence: PublicConfigDescriptorEvidence = validatePublicConfigDescriptor(data.config);
+
+  return { configEvidence, layers: inspectLayers(data.layers) };
+}
+
 export async function inspectPublicImage(
   reference: ImageReference,
   transport?: ManifestFetch,
   signal?: AbortSignal,
 ) {
   try {
-    if (
-      !publicObject(reference) ||
-      reference.registry !== 'registry-1.docker.io' ||
-      !validPublicRepository(reference.repository) ||
-      typeof reference.canonical !== 'string'
-    ) {
-      return reject();
-    }
-
-    const parsed = parseImageReference(reference.canonical, new Set(['registry-1.docker.io']));
-
-    if (
-      parsed.registry !== reference.registry ||
-      parsed.repository !== reference.repository ||
-      parsed.selector !== reference.selector ||
-      parsed.canonical !== reference.canonical
-    ) {
-      return reject();
-    }
-
+    const parsed = canonicalReference(reference);
     const fetch = transport ?? publicImageInspectionFetch(parsed.repository, gatewayGet, undefined, signal);
-    let objects = 0,
-      selectedSize: number | undefined,
-      configDigest: `sha256:${string}` | undefined;
-    let configEvidence: PublicConfigDescriptorEvidence | undefined;
-    let layers: Readonly<{ digest: `sha256:${string}`; size: number; mediaType: string }>[] = [];
+    let objects = 0;
+    let selectedSize: number | undefined;
+    let image: ReturnType<typeof inspectImageManifest> | undefined;
     const bounded: ManifestFetch = async (host, path) => {
       if (++objects > 3) {
         return reject();
@@ -262,10 +317,10 @@ export async function inspectPublicImage(
 
       if (
         blob &&
-        configEvidence?.embedded &&
-        (response.body.length !== configEvidence.embedded.size ||
+        image?.configEvidence.embedded &&
+        (response.body.length !== image.configEvidence.embedded.size ||
           `sha256:${createHash('sha256').update(response.body).digest('hex')}` !==
-            configEvidence.embedded.digest)
+            image.configEvidence.embedded.digest)
       ) {
         return reject();
       }
@@ -273,60 +328,30 @@ export async function inspectPublicImage(
       const data = json(response.body);
 
       if (blob) {
-        if (data.os !== 'linux' || data.architecture !== 'amd64' || data.variant !== undefined) {
-          return reject({ reason: 'PLATFORM_UNSUPPORTED', stage: 'inspection' });
-        }
-
-        if (
-          !publicObject(data.rootfs) ||
-          data.rootfs.type !== 'layers' ||
-          !Array.isArray(data.rootfs.diff_ids) ||
-          data.rootfs.diff_ids.length !== layers.length ||
-          data.rootfs.diff_ids.some((value) => !publicDigest(value))
-        ) {
-          return reject();
-        }
+        inspectConfig(data, image?.layers.length ?? 0);
+      } else if (manifestKind(data, type) === 'index') {
+        selectedSize = selectedManifestSize(data);
       } else {
-        if (data.schemaVersion !== 2 || data.artifactType !== undefined || data.subject !== undefined) {
-          return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
-        }
-
-        if (data.mediaType !== undefined && data.mediaType !== type) {
+        if (selectedSize !== undefined && response.body.length !== selectedSize) {
           return reject();
         }
 
-        if (indexTypes.has(type)) {
-          selectedSize = selectedManifestSize(data);
-        } else if (manifestTypes.has(type)) {
-          if (
-            (selectedSize !== undefined && response.body.length !== selectedSize) ||
-            !Array.isArray(data.layers) ||
-            !data.layers.length
-          ) {
-            return reject();
-          }
-
-          if (data.layers.length > L.maxLayers) {
-            return resource('layers');
-          }
-
-          configEvidence = validatePublicConfigDescriptor(data.config);
-          configDigest = configEvidence.digest;
-          layers = inspectLayers(data.layers);
-        } else {
-          return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
-        }
+        image = inspectImageManifest(data);
       }
 
       return response;
     };
     const identity = await resolveManifest(parsed, 'linux/amd64', bounded);
 
-    if (!configDigest || !layers.length) {
+    if (!image?.configEvidence.digest || !image.layers.length) {
       return reject();
     }
 
-    return Object.freeze({ ...identity, configDigest, layers: Object.freeze(layers) });
+    return Object.freeze({
+      ...identity,
+      configDigest: image.configEvidence.digest,
+      layers: Object.freeze(image.layers),
+    });
   } catch (error) {
     return reject(imageFailureDetail(error));
   }

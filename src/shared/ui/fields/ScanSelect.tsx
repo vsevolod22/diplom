@@ -37,31 +37,20 @@ export function ScanSelectVisibility({ hidden, children }: { hidden: boolean; ch
 }
 
 // Radix reserves the empty string for placeholders; report filters use it for “all”.
-const optionValue = (value: string) => `option:${value}`;
+const OPTION_PREFIX = 'option:';
+const optionValue = (value: string) => `${OPTION_PREFIX}${value}`;
 
-// Radix unmounts the listbox synchronously. Fade only its inert visual copy,
-// never keep a focus trap or a second set of accessible options alive.
-function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement | null>) {
-  if (!menu?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    return;
-  }
+function stripMenuAttributes(node: Element) {
+  node.removeAttribute('id');
+  node.removeAttribute('role');
+}
 
-  const { top, left, width, height } = menu.getBoundingClientRect();
-
-  if (!height) {
-    return;
-  }
-
-  const copy = menu.cloneNode(true) as HTMLDivElement;
-  exiting.current = copy;
+function prepareExitCopy(copy: HTMLDivElement, menu: HTMLDivElement, bounds: DOMRect) {
+  const { top, left, width, height } = bounds;
   copy.inert = true;
   copy.setAttribute('aria-hidden', 'true');
-  copy.removeAttribute('id');
-  copy.removeAttribute('role');
-  copy.querySelectorAll('[id], [role]').forEach((node) => {
-    node.removeAttribute('id');
-    node.removeAttribute('role');
-  });
+  stripMenuAttributes(copy);
+  copy.querySelectorAll('[id], [role]').forEach(stripMenuAttributes);
   Object.assign(copy.style, {
     position: 'fixed',
     top: `${top}px`,
@@ -79,6 +68,24 @@ function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement
   if (viewport) {
     viewport.scrollTop = menu.querySelector('.scan-select__viewport')?.scrollTop ?? 0;
   }
+}
+
+// Radix unmounts the listbox synchronously. Fade only its inert visual copy,
+// never keep a focus trap or a second set of accessible options alive.
+function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement | null>) {
+  if (!menu?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+
+  const bounds = menu.getBoundingClientRect();
+
+  if (!bounds.height) {
+    return;
+  }
+
+  const copy = menu.cloneNode(true) as HTMLDivElement;
+  exiting.current = copy;
+  prepareExitCopy(copy, menu, bounds);
 
   const exit = copy.animate(
     [{ opacity: getComputedStyle(menu).opacity }, { opacity: 0, transform: 'scale(.98)' }],
@@ -93,15 +100,11 @@ function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement
   };
 }
 
-export function ScanSelect({
-  value,
-  onValueChange,
-  options,
-  selectedLabel,
-  disabled,
-  className,
-  ...props
-}: ScanSelectProps) {
+function useScanSelectMenu(
+  value: string,
+  onValueChange: ScanSelectProps['onValueChange'],
+  disabled: ScanSelectProps['disabled'],
+) {
   const hidden = useContext(ScanSelectHidden);
   const trigger = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -151,29 +154,45 @@ export function ScanSelect({
     availableTrigger()?.focus({ preventScroll: true });
   };
 
+  const selectOption = (next: string) => {
+    if (!availableTrigger()) {
+      return;
+    }
+
+    const epoch = owner.current;
+    changeOpen(false);
+
+    // Closing/focusing can synchronously replace the controlled query or owner.
+    if (owner.current !== epoch || !availableTrigger()) {
+      return;
+    }
+
+    epoch.onValueChange(next.slice(OPTION_PREFIX.length));
+  };
+
+  return { trigger, content, open: open && !hidden, changeOpen, selectOption };
+}
+
+export function ScanSelect({
+  value,
+  onValueChange,
+  options,
+  selectedLabel,
+  disabled,
+  className,
+  ...props
+}: ScanSelectProps) {
+  const menu = useScanSelectMenu(value, onValueChange, disabled);
+
   return (
     <Select.Root
-      open={open && !hidden}
-      onOpenChange={changeOpen}
+      open={menu.open}
+      onOpenChange={menu.changeOpen}
       value={optionValue(value)}
-      onValueChange={(next) => {
-        if (!availableTrigger()) {
-          return;
-        }
-
-        const epoch = owner.current;
-        changeOpen(false);
-
-        // Closing/focusing can synchronously replace the controlled query or owner.
-        if (owner.current !== epoch || !availableTrigger()) {
-          return;
-        }
-
-        epoch.onValueChange(next.slice('option:'.length));
-      }}
+      onValueChange={menu.selectOption}
       disabled={disabled}
     >
-      <Select.Trigger {...props} ref={trigger} className={clsx('scan-select__trigger', className)}>
+      <Select.Trigger {...props} ref={menu.trigger} className={clsx('scan-select__trigger', className)}>
         <Select.Value>{selectedLabel}</Select.Value>
         <Select.Icon className="scan-select__icon">
           <ChevronDown size={18} aria-hidden="true" />
@@ -181,7 +200,7 @@ export function ScanSelect({
       </Select.Trigger>
       <Select.Portal>
         <Select.Content
-          ref={content}
+          ref={menu.content}
           className="scan-select__content"
           position="popper"
           sideOffset={6}

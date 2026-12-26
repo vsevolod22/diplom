@@ -17,6 +17,7 @@ import {
   checkedModuleApiPolicy,
   moduleApiConfigurationError,
   type ModuleApiPolicy,
+  type ModuleApiPrompts,
 } from './moduleapi-policy.js';
 import { moduleApiReserve, type ModuleApiReserve } from './moduleapi-usage.js';
 // These are provider-neutral schema/alphabet validators; policy authority stays separate.
@@ -58,36 +59,24 @@ const digest = (value: unknown) => typeof value === 'string' && /^sha256:[a-f0-9
 const hash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown, max: number) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+const MAX_FINDINGS = 1000;
+const MAX_CHAT_CITATIONS = 3;
 
 // Snapshot data, not executable objects. Bound traversal before JSON serialization;
 // reject getters, toJSON/functions, cycles and exotic prototypes. Never mutate input.
 function snapshot<T>(value: T, limit: number): T {
-  let bytes = 0,
-    nodes = 0;
+  let bytes = 0;
+  let nodes = 0;
   const active = new Set<object>();
-  const clone = (item: unknown, depth: number): unknown => {
-    if (++nodes > 32_768 || depth > 24 || (bytes += 8) > limit) {
+  function consume(size: number) {
+    bytes += size;
+
+    if (bytes > limit) {
       return fail();
     }
+  }
 
-    if (typeof item === 'string') {
-      if ((bytes += Buffer.byteLength(item)) > limit) {
-        return fail();
-      }
-
-      return item;
-    }
-
-    if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) {
-      return item;
-    }
-
-    if ((!Array.isArray(item) && !object(item)) || active.has(item as object)) {
-      return fail();
-    }
-
-    const source = item as object;
-    active.add(source);
+  function cloneEntries(source: object, depth: number) {
     const descriptors = Object.getOwnPropertyDescriptors(source);
 
     if (Object.getOwnPropertySymbols(source).length) {
@@ -96,17 +85,45 @@ function snapshot<T>(value: T, limit: number): T {
 
     const entries: [string, unknown][] = [];
     for (const [key, descriptor] of Object.entries(descriptors)) {
-      if (Array.isArray(item) && key === 'length') {
+      if (Array.isArray(source) && key === 'length') {
         continue;
       }
 
-      if (!descriptor.enumerable || !('value' in descriptor) || (bytes += Buffer.byteLength(key)) > limit) {
+      if (!descriptor.enumerable || !('value' in descriptor)) {
         return fail();
       }
 
+      consume(Buffer.byteLength(key));
       entries.push([key, clone(descriptor.value, depth + 1)]);
     }
-    active.delete(source);
+
+    return entries;
+  }
+
+  function clone(item: unknown, depth: number): unknown {
+    if (++nodes > 32_768 || depth > 24) {
+      return fail();
+    }
+
+    consume(8);
+
+    if (typeof item === 'string') {
+      consume(Buffer.byteLength(item));
+
+      return item;
+    }
+
+    if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) {
+      return item;
+    }
+
+    if ((!Array.isArray(item) && !object(item)) || active.has(item)) {
+      return fail();
+    }
+
+    active.add(item);
+    const entries = cloneEntries(item, depth);
+    active.delete(item);
 
     if (Array.isArray(item)) {
       if (entries.length !== item.length || entries.some(([key], index) => key !== String(index))) {
@@ -117,7 +134,8 @@ function snapshot<T>(value: T, limit: number): T {
     }
 
     return Object.freeze(Object.fromEntries(entries));
-  };
+  }
+
   const result = clone(value, 0) as T;
 
   if (Buffer.byteLength(JSON.stringify(result)) > limit) {
@@ -127,17 +145,12 @@ function snapshot<T>(value: T, limit: number): T {
   return result;
 }
 
-function binding(value: unknown): boolean {
-  return (
-    object(value) &&
-    isId(value.scanId) &&
-    digest(value.digest) &&
-    value.platform === 'linux/amd64' &&
-    hash(value.reportVersion)
-  );
-}
+const bindingKeys = ['scanId', 'digest', 'platform', 'reportVersion'];
+const sourceKeys = [...bindingKeys, 'finding'];
+const reportChecks = ['config', 'secret', 'vuln', 'sbom'];
+const optionalImageKeys = ['profile', 'findingCounts', 'identifierCounts', 'contextSelection'];
 
-function historyBinding(value: unknown, platform: unknown): boolean {
+function matchesBinding(value: unknown, platform: unknown): boolean {
   return (
     object(value) &&
     isId(value.scanId) &&
@@ -147,12 +160,9 @@ function historyBinding(value: unknown, platform: unknown): boolean {
   );
 }
 
-function checkReport(report: ReportContext, policy: ModuleApiPolicy): void {
+function validImageHeader(report: ReportContext) {
   const keys = [
-    'scanId',
-    'digest',
-    'platform',
-    'reportVersion',
+    ...bindingKeys,
     'state',
     'attempt',
     'requestedChecks',
@@ -161,33 +171,49 @@ function checkReport(report: ReportContext, policy: ModuleApiPolicy): void {
     'findingCount',
     'checkedIsNotSafe',
     'omittedEvidence',
+    ...optionalImageKeys.filter((key) => Object.hasOwn(report, key)),
   ];
-  for (const key of ['profile', 'findingCounts', 'identifierCounts', 'contextSelection']) {
-    if (Object.hasOwn(report, key)) {
-      keys.push(key);
-    }
-  }
 
-  if (
-    !exact(report, keys) ||
-    !binding(report) ||
-    (report.profile !== undefined && report.profile !== PUBLIC_IMAGE_PROFILE) ||
-    !['completed', 'partial', 'failed', 'cancelled'].includes(report.state) ||
-    !count(report.attempt, Number.MAX_SAFE_INTEGER) ||
-    !Array.isArray(report.requestedChecks) ||
-    !report.requestedChecks.length ||
-    new Set(report.requestedChecks).size !== report.requestedChecks.length ||
-    report.requestedChecks.some((check) => !['config', 'secret', 'vuln', 'sbom'].includes(check)) ||
-    !exact(report.coverage, ['config', 'secret', 'vuln', 'sbom']) ||
-    report.checkedIsNotSafe !== true ||
-    !count(report.findingCount, 1000) ||
-    !Array.isArray(report.findings) ||
-    !report.findings.length ||
-    report.findings.length > policy.findings ||
-    report.findings.length > report.findingCount ||
-    report.findings.some((finding) => !safeHistoryFinding(finding)) ||
-    new Set(report.findings.map((f) => f.findingId)).size !== report.findings.length
-  ) {
+  return (
+    exact(report, keys) &&
+    matchesBinding(report, 'linux/amd64') &&
+    (report.profile === undefined || report.profile === PUBLIC_IMAGE_PROFILE) &&
+    ['completed', 'partial', 'failed', 'cancelled'].includes(report.state) &&
+    count(report.attempt, Number.MAX_SAFE_INTEGER)
+  );
+}
+
+function validImageChecks(report: ReportContext) {
+  const checks = report.requestedChecks;
+
+  return (
+    Array.isArray(checks) &&
+    checks.length > 0 &&
+    new Set(checks).size === checks.length &&
+    checks.every((check) => reportChecks.includes(check)) &&
+    exact(report.coverage, reportChecks) &&
+    report.checkedIsNotSafe === true
+  );
+}
+
+function findingIds(report: ReportContext) {
+  return report.findings.map((finding) => finding.findingId);
+}
+
+function validImageFindings(report: ReportContext, policy: ModuleApiPolicy) {
+  return (
+    count(report.findingCount, MAX_FINDINGS) &&
+    Array.isArray(report.findings) &&
+    report.findings.length > 0 &&
+    report.findings.length <= policy.findings &&
+    report.findings.length <= report.findingCount &&
+    report.findings.every((finding) => safeHistoryFinding(finding)) &&
+    new Set(findingIds(report)).size === report.findings.length
+  );
+}
+
+function checkImageReport(report: ReportContext, policy: ModuleApiPolicy): void {
+  if (!validImageHeader(report) || !validImageChecks(report) || !validImageFindings(report, policy)) {
     return fail();
   }
 
@@ -212,75 +238,96 @@ function checkReport(report: ReportContext, policy: ModuleApiPolicy): void {
   }
 }
 
-function checkHistory(context: HistoryContext): void {
-  const h = context.history,
-    omission = context.omission;
-  const platform = context.report.platform;
+function boundedList(value: unknown, limit: number) {
+  return Array.isArray(value) && value.length <= limit;
+}
 
-  if (!['linux/amd64', 'source'].includes(platform)) {
+function validHistoryHeader(history: HistoryContext['history']) {
+  return (
+    exact(history, ['epoch', 'revision', 'userTurns', 'decisions', 'optionalExplanations']) &&
+    isId(history.epoch) &&
+    count(history.revision, Number.MAX_SAFE_INTEGER) &&
+    boundedList(history.userTurns, HISTORY.turns) &&
+    boundedList(history.decisions, HISTORY.decisions) &&
+    boundedList(history.optionalExplanations, HISTORY.turns)
+  );
+}
+
+function validOmission(omission: HistoryContext['omission'], report: ReportContext) {
+  return (
+    exact(omission, ['findings', 'explanations', 'selectedFindingIds']) &&
+    count(omission.findings, MAX_FINDINGS) &&
+    count(omission.explanations, HISTORY.turns) &&
+    Array.isArray(omission.selectedFindingIds) &&
+    JSON.stringify(omission.selectedFindingIds) === JSON.stringify(findingIds(report)) &&
+    omission.findings === report.findingCount - report.findings.length
+  );
+}
+
+function validHistorySources(value: unknown, platform: string) {
+  return (
+    Array.isArray(value) &&
+    chatSourcesWithinBudget(value) &&
+    value.every(
+      (source) =>
+        exact(source, sourceKeys) && matchesBinding(source, platform) && safeHistoryFinding(source.finding),
+    )
+  );
+}
+
+const entryFields = ['text', 'report', 'sources', 'sourceState'];
+const entryKeys = {
+  turn: ['id', ...entryFields],
+  decision: ['id', 'mutationId', 'kind', ...entryFields],
+};
+
+function checkEntry(entry: unknown, kind: keyof typeof entryKeys, platform: string) {
+  if (
+    !exact(entry, entryKeys[kind]) ||
+    !isId(entry.id) ||
+    !exact(entry.report, bindingKeys) ||
+    !matchesBinding(entry.report, platform) ||
+    !validHistorySources(entry.sources, platform) ||
+    !['same-report', 'historical-unresolved'].includes(String(entry.sourceState))
+  ) {
     return fail();
   }
 
+  if (kind === 'turn') {
+    cleanQuestion(entry.text);
+
+    return;
+  }
+
+  if (!isId(entry.mutationId) || entry.kind !== 'user-decision') {
+    return fail();
+  }
+
+  cleanText(entry.text);
+}
+
+function checkHistory(context: HistoryContext): void {
+  const { history, omission } = context;
+  const platform = context.report.platform;
+
   if (
+    !['linux/amd64', 'source'].includes(platform) ||
     !exact(context, ['version', 'report', 'history', 'question', 'omission']) ||
     context.version !== HISTORY.version ||
-    !exact(h, ['epoch', 'revision', 'userTurns', 'decisions', 'optionalExplanations']) ||
-    !isId(h.epoch) ||
-    !count(h.revision, Number.MAX_SAFE_INTEGER) ||
-    !Array.isArray(h.userTurns) ||
-    h.userTurns.length > HISTORY.turns ||
-    !Array.isArray(h.decisions) ||
-    h.decisions.length > HISTORY.decisions ||
-    !Array.isArray(h.optionalExplanations) ||
-    h.optionalExplanations.length > HISTORY.turns ||
-    !exact(omission, ['findings', 'explanations', 'selectedFindingIds']) ||
-    !count(omission.findings, 1000) ||
-    !count(omission.explanations, HISTORY.turns) ||
-    !Array.isArray(omission.selectedFindingIds) ||
-    JSON.stringify(omission.selectedFindingIds) !==
-      JSON.stringify(context.report.findings.map((f) => f.findingId)) ||
-    omission.findings !== context.report.findingCount - context.report.findings.length
+    !validHistoryHeader(history) ||
+    !validOmission(omission, context.report)
   ) {
     return fail();
   }
 
   cleanQuestion(context.question);
-  const sources = (value: unknown) =>
-    Array.isArray(value) &&
-    chatSourcesWithinBudget(value) &&
-    value.every(
-      (source) =>
-        exact(source, ['scanId', 'digest', 'platform', 'reportVersion', 'finding']) &&
-        historyBinding(source, platform) &&
-        safeHistoryFinding(source.finding),
-    );
-  for (const entry of [...h.userTurns, ...h.decisions]) {
-    const decision = h.decisions.includes(entry);
-
-    if (
-      !exact(
-        entry,
-        decision
-          ? ['id', 'mutationId', 'kind', 'text', 'report', 'sources', 'sourceState']
-          : ['id', 'text', 'report', 'sources', 'sourceState'],
-      ) ||
-      !isId(entry.id) ||
-      !exact(entry.report, ['scanId', 'digest', 'platform', 'reportVersion']) ||
-      !historyBinding(entry.report, platform) ||
-      !sources(entry.sources) ||
-      !['same-report', 'historical-unresolved'].includes(String(entry.sourceState)) ||
-      (decision && (!isId(entry.mutationId) || entry.kind !== 'user-decision'))
-    ) {
-      return fail();
-    }
-
-    if (decision) {
-      cleanText(entry.text);
-    } else {
-      cleanQuestion(entry.text);
-    }
+  for (const turn of history.userTurns) {
+    checkEntry(turn, 'turn', platform);
   }
-  for (const entry of h.optionalExplanations) {
+  for (const decision of history.decisions) {
+    checkEntry(decision, 'decision', platform);
+  }
+  for (const entry of history.optionalExplanations) {
     if (!exact(entry, ['id', 'text', 'kind']) || !isId(entry.id) || entry.kind !== 'hypothesis') {
       return fail();
     }
@@ -289,21 +336,28 @@ function checkHistory(context: HistoryContext): void {
   }
 }
 
+type Preparation =
+  | { operation: 'summary'; report: ReportContext; correction: boolean }
+  | { operation: 'chat'; context: HistoryContext };
+
 // Inputs MUST come from the authorized ReportReader/selected history pipeline.
 // These structural checks do not establish ownership or reconstruct scanner provenance.
 // No raw messages/schema/model/prompt argument is accepted at preparation time.
 export function prepareModuleApiSummary(report: ReportContext, policy: ModuleApiPolicy): ModuleApiPrepared {
-  return prepare('summary', report, policy);
+  return prepare({ operation: 'summary', report, correction: false }, policy);
 }
+
 export function prepareModuleApiSummaryCorrection(
   report: ReportContext,
   policy: ModuleApiPolicy,
 ): ModuleApiPrepared {
-  return prepare('summary', report, policy, true);
+  return prepare({ operation: 'summary', report, correction: true }, policy);
 }
+
 export function prepareModuleApiChat(context: HistoryContext, policy: ModuleApiPolicy): ModuleApiPrepared {
-  return prepare('chat', context, policy);
+  return prepare({ operation: 'chat', context }, policy);
 }
+
 function chatHasCitedIdentities(report: ReportContext) {
   return (
     report.sourceSelection === 'all' ||
@@ -312,110 +366,157 @@ function chatHasCitedIdentities(report: ReportContext) {
   );
 }
 
-function prepare(
+function isSourceChat(
+  report: ReportContext,
+): report is ReportContext & { scope: typeof GITHUB_SCAN_SCOPE; sourceSelection: 'all' } {
+  return report.scope === GITHUB_SCAN_SCOPE && report.sourceSelection === 'all';
+}
+
+function checkReport(report: ReportContext, input: Preparation, policy: ModuleApiPolicy) {
+  if (report.scope === GITHUB_SCAN_SCOPE) {
+    const allowed =
+      input.operation === 'chat'
+        ? report.sourceSelection === 'all'
+        : !input.correction && policy.model === 'gpt-6-luna';
+
+    if (!allowed || !validGitHubSummaryInput(report)) {
+      return fail();
+    }
+
+    return;
+  }
+
+  if (report.scope !== undefined) {
+    return fail();
+  }
+
+  checkImageReport(report, policy);
+}
+
+function summaryPrompt(report: ReportContext, system: string, correction: boolean) {
+  if (correction) {
+    system += `\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}`;
+  }
+
+  if (report.scope !== undefined) {
+    const instruction =
+      report.sourceSelection === 'all' ? GITHUB_FULL_SUMMARY_INSTRUCTION : GITHUB_SUMMARY_INSTRUCTION;
+
+    return `${system}\n\n${instruction}`;
+  }
+
+  return system;
+}
+
+function checkedContent(input: Preparation, policy: ModuleApiPolicy, prompts: ModuleApiPrompts) {
+  if (input.operation === 'chat') {
+    const content = snapshot(input.context, policy.requestBytes);
+    const report = content.report;
+    const sourceChat = isSourceChat(report);
+    checkReport(report, input, policy);
+
+    if (!chatReportSourcesFit(report, MAX_CHAT_CITATIONS)) {
+      return fail();
+    }
+
+    checkHistory(content);
+    // Source chat uses its own cited-finding instructions, independent of the image prompt.
+    const system = sourceChat ? GITHUB_FULL_CHAT_INSTRUCTION : prompts.chat;
+
+    return { operation: input.operation, report, content, system } as const;
+  }
+
+  const report = snapshot(input.report, policy.requestBytes);
+  checkReport(report, input, policy);
+
+  if (
+    report.profile === undefined &&
+    report.sourceSelection !== 'all' &&
+    report.findings.length !== report.findingCount
+  ) {
+    return fail();
+  }
+
+  const system = summaryPrompt(report, prompts.summary, input.correction);
+
+  return { operation: input.operation, report, content: report, system } as const;
+}
+
+function requestBody(payload: ReturnType<typeof checkedContent>, policy: ModuleApiPolicy) {
+  const { operation, report, content, system } = payload;
+
+  return JSON.stringify({
+    model: policy.model,
+    max_completion_tokens: policy.outputTokens,
+    reasoning_effort: 'none',
+    n: 1,
+    stream: false,
+    store: false,
+    service_tier: 'default',
+    response_format: moduleApiResponseFormat(operation, chatHasCitedIdentities(report), report),
+    messages: [
+      { role: 'system', content: system },
+      {
+        role: 'user',
+        content: JSON.stringify(operation === 'chat' ? moduleApiHistoryWire(content) : content),
+      },
+    ],
+  });
+}
+
+function registerRequest(
   operation: ModuleApiOperation,
-  input: ReportContext | HistoryContext,
+  body: string,
   policy: ModuleApiPolicy,
-  summaryCorrection = false,
+  report: ReportContext,
 ): ModuleApiPrepared {
+  const bytes = Buffer.byteLength(body);
+
+  if (bytes > policy.requestBytes) {
+    return fail();
+  }
+
+  // The token reserve includes framing; the hash covers only the serialized body.
+  const reserve = moduleApiReserve(bytes + 1024, policy);
+  const request = Object.freeze({
+    operation,
+    body,
+    hash: createHash('sha256').update(body).digest('hex'),
+    policyVersion: policy.version,
+    reserve,
+  });
+  prepared.set(request, { policy, report });
+
+  return request;
+}
+
+function prepare(input: Preparation, policy: ModuleApiPolicy): ModuleApiPrepared {
   const prompts = checkedModuleApiPolicy(policy);
   try {
-    const content = snapshot(input, policy.requestBytes);
-    const report = operation === 'summary' ? (content as ReportContext) : (content as HistoryContext).report;
-    const sourceChat =
-      operation === 'chat' && report.scope === GITHUB_SCAN_SCOPE && report.sourceSelection === 'all';
+    const payload = checkedContent(input, policy, prompts);
+    const body = requestBody(payload, policy);
 
-    if (report.scope === GITHUB_SCAN_SCOPE) {
-      if (operation === 'chat') {
-        if (report.sourceSelection !== 'all' || !validGitHubSummaryInput(report)) {
-          return fail();
-        }
-      } else if (summaryCorrection || policy.model !== 'gpt-6-luna' || !validGitHubSummaryInput(report)) {
-        return fail();
-      }
-    } else if (report.scope !== undefined) {
-      return fail();
-    } else {
-      checkReport(report, policy);
-    }
-
-    if (operation === 'chat') {
-      if (!chatReportSourcesFit(report, 3)) {
-        return fail();
-      }
-
-      checkHistory(content as HistoryContext);
-    } else if (
-      report.profile === undefined &&
-      report.sourceSelection !== 'all' &&
-      report.findings.length !== report.findingCount
-    ) {
-      return fail();
-    }
-
-    // Source chat must not inherit the image-chat "identifiers only in cards"
-    // instruction; it has its own concrete, cited-finding prompt.
-    let system = sourceChat ? GITHUB_FULL_CHAT_INSTRUCTION : prompts[operation];
-
-    if (summaryCorrection) {
-      system += `\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}`;
-    }
-
-    if (report.scope !== undefined && !sourceChat) {
-      system += `\n\n${
-        report.sourceSelection === 'all' ? GITHUB_FULL_SUMMARY_INSTRUCTION : GITHUB_SUMMARY_INSTRUCTION
-      }`;
-    }
-
-    const body = JSON.stringify({
-      model: policy.model,
-      max_completion_tokens: policy.outputTokens,
-      reasoning_effort: 'none',
-      n: 1,
-      stream: false,
-      store: false,
-      service_tier: 'default',
-      response_format: moduleApiResponseFormat(operation, chatHasCitedIdentities(report), report),
-      messages: [
-        { role: 'system', content: system },
-        {
-          role: 'user',
-          content: JSON.stringify(
-            operation === 'chat' ? moduleApiHistoryWire(content as HistoryContext) : content,
-          ),
-        },
-      ],
-    });
-    const bytes = Buffer.byteLength(body);
-
-    if (bytes > policy.requestBytes) {
-      return fail();
-    }
-
-    // Same conservative byte bound as the existing adapter, including framing allowance.
-    const reserve = moduleApiReserve(bytes + 1024, policy);
-    const request = Object.freeze({
-      operation,
-      body,
-      hash: createHash('sha256').update(body).digest('hex'),
-      policyVersion: policy.version,
-      reserve,
-    });
-    prepared.set(request, { policy, report });
-
-    return request;
+    return registerRequest(payload.operation, body, policy, payload.report);
   } catch {
     return fail();
   }
 }
 
-export function checkedModuleApiPrepared(request: ModuleApiPrepared, policy: ModuleApiPolicy): void {
+function preparedReport(request: ModuleApiPrepared, policy: ModuleApiPolicy) {
   checkedModuleApiPolicy(policy);
+  const origin = prepared.get(request);
 
-  if (prepared.get(request)?.policy !== policy) {
+  if (!origin || origin.policy !== policy) {
     return fail();
   }
+
+  return origin.report;
 }
+
+export function checkedModuleApiPrepared(request: ModuleApiPrepared, policy: ModuleApiPolicy): void {
+  preparedReport(request, policy);
+}
+
 function overstatesFileCoverage(text: string) {
   const plain = text.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ');
 
@@ -424,10 +525,19 @@ function overstatesFileCoverage(text: string) {
   );
 }
 
-function validateCandidate(value: unknown, report: ReportContext) {
+const candidateKeys = ['text', 'citations'];
+const chatReplyKeys = [...bindingKeys, ...candidateKeys];
+
+function checkChatLength(text: string) {
+  if ([...text].length > MODULEAPI_CHAT_TEXT_LIMIT) {
+    return invalidChatReply('chat_text_length');
+  }
+}
+
+function checkCandidateWire(value: unknown): asserts value is { text: string; citations: string[] } {
   // Preserve the wire-cap pass before shared safety/grounding/language passes.
   // Name only the failed predicate, never a field value or an answer fragment.
-  if (!exact(value, ['scanId', 'digest', 'platform', 'reportVersion', 'text', 'citations'])) {
+  if (!exact(value, chatReplyKeys)) {
     return invalidChatReply('chat_shape');
   }
 
@@ -435,27 +545,29 @@ function validateCandidate(value: unknown, report: ReportContext) {
     return invalidChatReply('chat_text');
   }
 
-  if ([...value.text].length > MODULEAPI_CHAT_TEXT_LIMIT) {
-    return invalidChatReply('chat_text_length');
-  }
+  checkChatLength(value.text);
 
   if (!Array.isArray(value.citations) || value.citations.some((id) => typeof id !== 'string')) {
     return invalidChatReply('chat_citation_type');
   }
 
-  if (value.citations.length < 1 || value.citations.length > 3) {
+  if (value.citations.length < 1 || value.citations.length > MAX_CHAT_CITATIONS) {
     return invalidChatReply('chat_citation_count');
   }
+}
 
+function validateCandidate(value: unknown, report: ReportContext) {
+  checkCandidateWire(value);
   const reply = validateChatReply(value, report, true);
-  const sourceChat = report.scope === GITHUB_SCAN_SCOPE && report.sourceSelection === 'all';
+  const sourceChat = isSourceChat(report);
 
-  if ([...reply.text].length > MODULEAPI_CHAT_TEXT_LIMIT) {
-    return invalidChatReply('chat_text_length');
-  }
+  // Shared localization can change the length of the returned text.
+  checkChatLength(reply.text);
+  const wireText = value.text;
+  const citedIdentities = chatHasCitedIdentities(report);
 
   if (
-    !moduleApiChatNarrative(value.text, chatHasCitedIdentities(report)) ||
+    !moduleApiChatNarrative(wireText, citedIdentities) ||
     /\[[^\x5D\n]*\]\s*[(\x5B]|```|(?:^|[\s:])(?:запустите|выполните|введите)\s+[`«"“]*[@A-Za-z]/iu.test(
       value.text,
     ) ||
@@ -466,7 +578,7 @@ function validateCandidate(value: unknown, report: ReportContext) {
     return invalidChatReply('chat_narrative');
   }
 
-  if (!sourceChat && chatHasCitedIdentities(report)) {
+  if (!sourceChat && citedIdentities) {
     // Shared public validation protects tokens and labels. This stricter wire
     // permits only exact identities and version roles from cited rows, never
     // coverage numbers, CVSS or acronym-shaped untranslated prose.
@@ -484,6 +596,26 @@ function validateCandidate(value: unknown, report: ReportContext) {
   return reply;
 }
 
+function checkPairMember(candidate: unknown, binding: Record<string, unknown>, report: ReportContext) {
+  try {
+    if (!exact(candidate, candidateKeys)) {
+      return invalidChatReply('chat_shape');
+    }
+
+    const value = { ...binding, text: candidate.text, citations: candidate.citations };
+
+    return { reply: validateCandidate(value, report) };
+  } catch (error) {
+    const phase = diagnostic(error)?.phase;
+
+    if (phase !== 'content' && phase !== 'grounding' && phase !== 'language') {
+      throw error;
+    }
+
+    return { error };
+  }
+}
+
 function selectChatReply(value: unknown, report: ReportContext) {
   // A provider returning the original single-answer format must still pass
   // every local check. Never interpret a broken pair as a single answer.
@@ -492,36 +624,16 @@ function selectChatReply(value: unknown, report: ReportContext) {
   }
 
   if (
-    !exact(value, ['scanId', 'digest', 'platform', 'reportVersion', 'candidates']) ||
+    !exact(value, [...bindingKeys, 'candidates']) ||
     !Array.isArray(value.candidates) ||
     value.candidates.length !== 2
   ) {
     return invalidChatReply('chat_shape');
   }
 
+  // Check both alternatives, even if the first is valid: unexpected errors must propagate.
   const { candidates, ...binding } = value;
-  const checked = candidates.map((candidate) => {
-    try {
-      if (!exact(candidate, ['text', 'citations'])) {
-        return invalidChatReply('chat_shape');
-      }
-
-      return {
-        reply: validateCandidate(
-          { ...binding, text: candidate.text, citations: candidate.citations },
-          report,
-        ),
-      };
-    } catch (error) {
-      const phase = diagnostic(error)?.phase;
-
-      if (phase !== 'content' && phase !== 'grounding' && phase !== 'language') {
-        throw error;
-      }
-
-      return { error };
-    }
-  });
+  const checked = candidates.map((candidate) => checkPairMember(candidate, binding, report));
   const accepted = checked[0].reply ?? checked[1].reply;
 
   if (!accepted) {
@@ -531,45 +643,49 @@ function selectChatReply(value: unknown, report: ReportContext) {
   return accepted;
 }
 
-export function validateModuleApiPreparedReply(
-  request: ModuleApiPrepared,
-  policy: ModuleApiPolicy,
-  value: unknown,
-) {
-  checkedModuleApiPrepared(request, policy);
-  const report = prepared.get(request)!.report;
-
-  if (request.operation === 'chat') {
-    return { operation: 'chat' as const, value: selectChatReply(value, report) };
-  }
-
-  const paragraph = (item: unknown, maxText: number, maxCitations: number) =>
+function fitsSummaryParagraph(item: unknown) {
+  return (
     object(item) &&
     typeof item.text === 'string' &&
-    [...item.text].length <= maxText &&
+    [...item.text].length <= 320 &&
     Array.isArray(item.citations) &&
     item.citations.length >= 1 &&
-    item.citations.length <= maxCitations;
+    item.citations.length <= 2
+  );
+}
 
+function validateSummary(value: unknown, report: ReportContext) {
   // Do not trust provider-side schema enforcement to honor the narrower wire caps.
   if (
     !object(value) ||
     !Array.isArray(value.hypotheses) ||
     value.hypotheses.length < 1 ||
     value.hypotheses.length > 6 ||
-    value.hypotheses.some((item) => !paragraph(item, 320, 2))
+    value.hypotheses.some((item) => !fitsSummaryParagraph(item))
   ) {
     return invalidReply();
   }
 
-  const result = { operation: 'summary' as const, value: validateReply(value, report, true) };
+  const reply = validateReply(value, report, true);
   // Keep all shared safety/grounding checks; additionally enforce the strict wire
   // alphabet locally. Never strip, transliterate or otherwise repair model text.
-  const texts = result.value.hypotheses.map((item) => item.text);
+  const texts = reply.hypotheses.map((item) => item.text);
 
   if (texts.some((text) => !moduleApiNarrative(text))) {
     return invalidReply();
   }
 
-  return result;
+  return reply;
+}
+
+export function validateModuleApiPreparedReply(
+  request: ModuleApiPrepared,
+  policy: ModuleApiPolicy,
+  value: unknown,
+) {
+  const report = preparedReport(request, policy);
+
+  return request.operation === 'chat'
+    ? { operation: 'chat' as const, value: selectChatReply(value, report) }
+    : { operation: 'summary' as const, value: validateSummary(value, report) };
 }

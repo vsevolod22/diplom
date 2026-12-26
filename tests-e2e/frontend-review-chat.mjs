@@ -3,6 +3,7 @@ import { createServer } from 'vite';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import net from 'node:net';
+import { reportSources } from './chat-browser-sources.mjs';
 import { encodeDelivery } from '../server/api/src/llm/history-delivery.ts';
 import {
   chatContextSchema,
@@ -828,6 +829,7 @@ if (process.argv.includes('--preflight-only')) {
 }
 
 const observedPaths = [
+  ...reportSources,
   'src/pages/scans/ScanDetailPage.tsx',
   'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
   'src/shared/api/scans/llmUsageClient.ts',

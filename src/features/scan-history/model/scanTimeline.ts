@@ -24,15 +24,22 @@ function scanDate(scan: ScanSummary, demo: boolean): TimelineCheck['date'] {
   }
 
   // The fixture may provide check times rather than an intake time.
-  const iso = Object.values(scan.perCheck ?? {}).reduce<string | undefined>((latest, check) => {
+  let latestTime = -Infinity;
+  let iso: string | undefined;
+  for (const check of Object.values(scan.perCheck ?? {})) {
     const checkedAt = check?.checkedAt;
 
-    if (!checkedAt || !Number.isFinite(Date.parse(checkedAt))) {
-      return latest;
+    if (!checkedAt) {
+      continue;
     }
 
-    return !latest || Date.parse(checkedAt) > Date.parse(latest) ? checkedAt : latest;
-  }, undefined);
+    const time = Date.parse(checkedAt);
+
+    if (time > latestTime) {
+      latestTime = time;
+      iso = checkedAt;
+    }
+  }
 
   return iso ? { iso, kind: 'checked' } : null;
 }

@@ -11,7 +11,11 @@ export function isWatchScanId(value: unknown): value is string {
 
 const storageKey = (owner: string) => `diplom:sbom-watch:v1:${owner}`;
 
-function decodeIds(raw: string | null): string[] {
+function decodeIds(raw: string | null): string[] | null {
+  if (raw === null) {
+    return null;
+  }
+
   if (!raw || raw.length > 1024) {
     return [];
   }
@@ -40,38 +44,47 @@ function watchSnapshot(owner: string) {
 }
 
 export function readSbomWatch(owner: string): string[] | null {
-  const raw = watchSnapshot(owner);
+  return decodeIds(watchSnapshot(owner));
+}
 
-  return raw === null ? null : decodeIds(raw);
+function subscribeToWatch(owner: string, notify: () => void) {
+  const changed = (event: StorageEvent) => {
+    if (event.key === null || event.key === storageKey(owner)) {
+      notify();
+    }
+  };
+  window.addEventListener('storage', changed);
+  window.addEventListener(watchChanged, notify);
+  window.addEventListener('focus', notify);
+
+  return () => {
+    window.removeEventListener('storage', changed);
+    window.removeEventListener(watchChanged, notify);
+    window.removeEventListener('focus', notify);
+  };
 }
 
 export function useSbomWatch(owner: string) {
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      const changed = (event: StorageEvent) => {
-        if (event.key === null || event.key === storageKey(owner)) {
-          notify();
-        }
-      };
-      window.addEventListener('storage', changed);
-      window.addEventListener(watchChanged, notify);
-      window.addEventListener('focus', notify);
-
-      return () => {
-        window.removeEventListener('storage', changed);
-        window.removeEventListener(watchChanged, notify);
-        window.removeEventListener('focus', notify);
-      };
-    },
-    [owner],
-  );
+  const subscribe = useCallback((notify: () => void) => subscribeToWatch(owner, notify), [owner]);
   const raw = useSyncExternalStore(
     subscribe,
     () => watchSnapshot(owner),
     () => '',
   );
 
-  return useMemo(() => (raw === null ? null : decodeIds(raw)), [raw]);
+  return useMemo(() => decodeIds(raw), [raw]);
+}
+
+function nextWatchIds(ids: string[], scanId: string, marked: boolean): string[] | 'full' {
+  if (!marked) {
+    return ids.filter((id) => id !== scanId);
+  }
+
+  if (!ids.includes(scanId) && ids.length >= SBOM_WATCH_LIMIT) {
+    return 'full';
+  }
+
+  return [...new Set([scanId, ...ids])];
 }
 
 export function setSbomWatch(
@@ -89,11 +102,12 @@ export function setSbomWatch(
     return 'unavailable';
   }
 
-  if (marked && !ids.includes(scanId) && ids.length >= SBOM_WATCH_LIMIT) {
+  const next = nextWatchIds(ids, scanId, marked);
+
+  if (next === 'full') {
     return 'full';
   }
 
-  const next = marked ? [...new Set([scanId, ...ids])] : ids.filter((id) => id !== scanId);
   try {
     if (next.length > 0) {
       window.localStorage.setItem(storageKey(owner), JSON.stringify(next));

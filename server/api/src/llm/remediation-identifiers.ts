@@ -52,9 +52,7 @@ function citedRemediation(findings: readonly SafeFinding[]) {
 // neither domains nor an ellipsis followed by an identifier are prose boundaries.
 const proseIdentityEnd = /(?:$|[\s;()!?«»“”"'’›—…]|[,:](?=$|\s)|(?:\.{3}|\.)(?=$|\s|[»”"'’›]))/u.source;
 
-// Call only with current cited SafeFindings. Do not mine arbitrary JSON/free text
-// for names: even CamelCase is prose unless declared in these exact fields.
-export function withoutCitedPackageIdentifiers(text: string, findings: readonly SafeFinding[]): string {
+function citedPackageIdentifiers(findings: readonly SafeFinding[]) {
   const cited = citedRemediation(findings);
   const names = new Set(cited.map((f) => f.packageName));
   const versions = new Set(
@@ -62,6 +60,14 @@ export function withoutCitedPackageIdentifiers(text: string, findings: readonly 
       f.fixedVersion === null ? [f.installedVersion] : [f.installedVersion, f.fixedVersion],
     ),
   );
+
+  return { names, versions };
+}
+
+// Call only with current cited SafeFindings. Do not mine arbitrary JSON/free text
+// for names: even CamelCase is prose unless declared in these exact fields.
+export function withoutCitedPackageIdentifiers(text: string, findings: readonly SafeFinding[]): string {
+  const { names, versions } = citedPackageIdentifiers(findings);
   const tokens = new Set([...names, ...versions]);
   // A colon is a delimiter only after an explicit Russian identity label, never
   // a general exemption for hosts, ports or paths. Keep identifier case exact.
@@ -181,17 +187,9 @@ export type RemediationGroundingRejection = Readonly<{
 }>;
 const rejection = (predicate: GroundingPredicate, witness: GroundingWitness): RemediationGroundingRejection =>
   Object.freeze({ predicate, witness });
-export function remediationGroundingRejection(
-  text: string,
-  findings: readonly SafeFinding[],
-): RemediationGroundingRejection | undefined {
-  const cited = citedRemediation(findings);
-  const names = new Set(cited.map((f) => f.packageName));
-  const versions = new Set(
-    cited.flatMap((f) =>
-      f.fixedVersion === null ? [f.installedVersion] : [f.installedVersion, f.fixedVersion],
-    ),
-  );
+
+// CVSS evidence does not require the finding to have package remediation fields.
+function citedCvssEvidence(findings: readonly SafeFinding[]) {
   const scores = new Set<number>();
   const cvssVersions = new Set<string>();
   for (const finding of findings) {
@@ -229,6 +227,16 @@ export function remediationGroundingRejection(
       }
     }
   }
+
+  return { scores, cvssVersions };
+}
+
+export function remediationGroundingRejection(
+  text: string,
+  findings: readonly SafeFinding[],
+): RemediationGroundingRejection | undefined {
+  const { names, versions } = citedPackageIdentifiers(findings);
+  const { scores, cvssVersions } = citedCvssEvidence(findings);
   // Only an explicit CVSS version label selects version evidence. Bare CVSS 3.1
   // remains a score claim; neither a package version nor a score grants a version.
   let invalidVersion: RemediationGroundingRejection | undefined;
@@ -284,10 +292,11 @@ export function remediationGroundingRejection(
       );
     }
   }
+  // Plain unsigned decimals only: no exponent, sign, range or version syntax.
+  const unsignedDecimal = /^(?:0|[1-9]\d*)(?:[.,]\d+)?$/u;
   const groundedScore = (token: string) => {
-    // Plain unsigned decimals only: no exponent, sign, range or version syntax.
     // Numeric equality permits 10.0 and 7,0 without normalizing any identifiers.
-    if (!/^(?:0|[1-9]\d*)(?:[.,]\d+)?$/u.test(token)) {
+    if (!unsignedDecimal.test(token)) {
       return false;
     }
 
@@ -303,7 +312,7 @@ export function remediationGroundingRejection(
   const rejectedScoreWitness = (token: string, after: string) =>
     tokenWitness(
       token,
-      /^(?:0|[1-9]\d*)(?:[.,]\d+)?$/u.test(token) ? 'no_cited_value_match' : 'indeterminate',
+      unsignedDecimal.test(token) ? 'no_cited_value_match' : 'indeterminate',
       rightBoundary(after),
     );
   const checkedParentheses = checkedVersions.replace(

@@ -5,6 +5,35 @@ export type GitHubGenerationFailure = {
   validation?: 'version' | 'sources' | 'length' | 'language';
 };
 
+function readValidation(headers: Headers, phase: string | null): GitHubGenerationFailure['validation'] {
+  if (phase === 'grounding') {
+    const predicate = headers.get('X-LLM-Grounding-Predicate');
+    const version =
+      predicate === 'version_label' ||
+      predicate === 'update_target' ||
+      predicate === 'unmasked_dotted_number';
+
+    return version ? 'version' : 'sources';
+  }
+
+  if (phase === 'language') {
+    return 'language';
+  }
+
+  if (phase === 'content') {
+    switch (headers.get('X-LLM-Content-Predicate')) {
+      case 'chat_text_length':
+        return 'length';
+      case 'chat_citation_unknown':
+      case 'chat_citation_count':
+      case 'chat_citation_duplicate':
+        return 'sources';
+    }
+  }
+
+  return undefined;
+}
+
 // Read only finite same-origin diagnostics; bytes, provider bodies and free text
 // are never used as instructions or displayed.
 export function readGitHubGenerationFailure(headers: Headers): GitHubGenerationFailure | undefined {
@@ -46,34 +75,10 @@ export function readGitHubGenerationFailure(headers: Headers): GitHubGenerationF
     (phase === 'headers' || phase === 'body') &&
     (reason === 'invalid_type' || reason === 'limit' || reason === 'invalid_shape');
 
-  if (phase === 'grounding') {
-    const predicate = headers.get('X-LLM-Grounding-Predicate');
-    const version =
-      predicate === 'version_label' ||
-      predicate === 'update_target' ||
-      predicate === 'unmasked_dotted_number';
+  const validation = readValidation(headers, phase);
 
-    return { stage: 'invalid-response', usage: expense, validation: version ? 'version' : 'sources' };
-  }
-
-  if (phase === 'language') {
-    return { stage: 'invalid-response', usage: expense, validation: 'language' };
-  }
-
-  if (phase === 'content') {
-    const predicate = headers.get('X-LLM-Content-Predicate');
-
-    if (predicate === 'chat_text_length') {
-      return { stage: 'invalid-response', usage: expense, validation: 'length' };
-    }
-
-    if (
-      predicate === 'chat_citation_unknown' ||
-      predicate === 'chat_citation_count' ||
-      predicate === 'chat_citation_duplicate'
-    ) {
-      return { stage: 'invalid-response', usage: expense, validation: 'sources' };
-    }
+  if (validation !== undefined) {
+    return { stage: 'invalid-response', usage: expense, validation };
   }
 
   if (invalidHeadersOrBody || ['json', 'model', 'envelope', 'finish', 'content'].includes(phase ?? '')) {

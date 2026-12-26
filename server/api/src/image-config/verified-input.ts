@@ -53,95 +53,201 @@ function canonicalPlatform(value: Platform): Readonly<Platform> {
   return Object.freeze({ os, architecture, ...(variant === undefined ? {} : { variant }) });
 }
 
-function validateRuntime(runtime: unknown): string | undefined {
-  let user: string | undefined;
+// OCI optional null is absent in this schema view; never rewrite the hashed bytes.
+function optionalField(object: JsonObject, key: string) {
+  return has(object, key) ? (object[key] ?? undefined) : undefined;
+}
 
+function boundedArray(value: unknown, limit: number): unknown[] {
+  if (!Array.isArray(value)) {
+    return fail('INVALID_CONFIG');
+  }
+
+  if (value.length > limit) {
+    return fail('CONFIG_LIMIT_EXCEEDED');
+  }
+
+  return value;
+}
+
+function validateStrings(entries: readonly unknown[]): void {
+  if (!entries.every((entry) => typeof entry === 'string')) {
+    fail('INVALID_CONFIG');
+  }
+}
+
+function validateLabels(labels: unknown): void {
+  if (!isObject(labels)) {
+    return fail('INVALID_CONFIG');
+  }
+
+  if (Object.keys(labels).length > POLICY.labels) {
+    return fail('CONFIG_LIMIT_EXCEEDED');
+  }
+
+  validateStrings(Object.values(labels));
+}
+
+function optionalString(object: JsonObject, key: string): string | undefined {
+  const value = optionalField(object, key);
+
+  if (value !== undefined && typeof value !== 'string') {
+    return fail('INVALID_CONFIG');
+  }
+
+  return value;
+}
+
+function validateRuntime(runtime: unknown): string | undefined {
   if (!isObject(runtime)) {
     return fail('INVALID_CONFIG');
   }
 
-  if (has(runtime, 'User') && runtime.User !== null) {
-    if (typeof runtime.User !== 'string') {
-      return fail('INVALID_CONFIG');
-    }
+  const user = optionalString(runtime, 'User');
 
-    if (Buffer.byteLength(runtime.User, 'utf8') > POLICY.userBytes) {
-      return fail('CONFIG_LIMIT_EXCEEDED');
-    }
-
-    user = runtime.User;
+  if (user !== undefined && Buffer.byteLength(user, 'utf8') > POLICY.userBytes) {
+    return fail('CONFIG_LIMIT_EXCEEDED');
   }
 
-  if (has(runtime, 'Env') && runtime.Env !== null) {
-    if (!Array.isArray(runtime.Env)) {
-      return fail('INVALID_CONFIG');
-    }
+  const env = optionalField(runtime, 'Env');
 
-    if (runtime.Env.length > POLICY.env) {
-      return fail('CONFIG_LIMIT_EXCEEDED');
-    }
-
-    if (!runtime.Env.every((entry) => typeof entry === 'string')) {
-      return fail('INVALID_CONFIG');
-    }
+  if (env !== undefined) {
+    validateStrings(boundedArray(env, POLICY.env));
   }
 
-  if (has(runtime, 'Labels') && runtime.Labels !== null) {
-    if (!isObject(runtime.Labels)) {
-      return fail('INVALID_CONFIG');
-    }
+  const labels = optionalField(runtime, 'Labels');
 
-    if (Object.keys(runtime.Labels).length > POLICY.labels) {
-      return fail('CONFIG_LIMIT_EXCEEDED');
-    }
-
-    if (!Object.values(runtime.Labels).every((entry) => typeof entry === 'string')) {
-      return fail('INVALID_CONFIG');
-    }
+  if (labels !== undefined) {
+    validateLabels(labels);
   }
 
   return user;
 }
 
 function validateHistory(history: unknown): void {
-  if (!Array.isArray(history)) {
-    return fail('INVALID_CONFIG');
-  }
-
-  if (history.length > POLICY.history) {
-    return fail('CONFIG_LIMIT_EXCEEDED');
-  }
-
-  for (const record of history) {
+  for (const record of boundedArray(history, POLICY.history)) {
     if (!isObject(record)) {
       return fail('INVALID_CONFIG');
     }
 
     for (const field of ['created', 'created_by', 'author', 'comment']) {
-      if (has(record, field) && record[field] !== null && typeof record[field] !== 'string') {
-        return fail('INVALID_CONFIG');
-      }
+      optionalString(record, field);
     }
 
-    if (
-      has(record, 'empty_layer') &&
-      record.empty_layer !== null &&
-      typeof record.empty_layer !== 'boolean'
-    ) {
+    const emptyLayer = optionalField(record, 'empty_layer');
+
+    if (emptyLayer !== undefined && typeof emptyLayer !== 'boolean') {
       return fail('INVALID_CONFIG');
     }
   }
 }
 
-function validateMetadata(config: JsonObject): string | undefined {
-  // OCI optional null is absent in this schema view; never rewrite the hashed bytes.
-  const user = has(config, 'config') && config.config !== null ? validateRuntime(config.config) : undefined;
+function validateConfig(configBytes: Uint8Array, platform: Readonly<Platform>): string | undefined {
+  const config = parseBoundedJson(configBytes);
 
-  if (has(config, 'history') && config.history !== null) {
-    validateHistory(config.history);
+  if (!isObject(config)) {
+    return fail('INVALID_CONFIG');
+  }
+
+  if (
+    config.os !== platform.os ||
+    config.architecture !== platform.architecture ||
+    (config.variant ?? undefined) !== platform.variant
+  ) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  const runtime = optionalField(config, 'config');
+  const user = runtime === undefined ? undefined : validateRuntime(runtime);
+  const history = optionalField(config, 'history');
+
+  if (history !== undefined) {
+    validateHistory(history);
   }
 
   return user;
+}
+
+function copyBoundedSources(input: AuthorizedImageInput) {
+  const manifestSource = input.manifestBytes;
+  const configSource = input.configBytes;
+
+  if (
+    !(manifestSource instanceof Uint8Array) ||
+    !(configSource instanceof Uint8Array) ||
+    manifestSource.buffer instanceof SharedArrayBuffer ||
+    configSource.buffer instanceof SharedArrayBuffer
+  ) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  if (
+    manifestSource.byteLength > POLICY.manifestBytes ||
+    configSource.byteLength > POLICY.configBytes ||
+    manifestSource.byteLength + configSource.byteLength > POLICY.totalBytes
+  ) {
+    return fail('CONFIG_LIMIT_EXCEEDED');
+  }
+
+  // Own copies before hashing/parsing. No await or callback between proof and rule input.
+  return { manifestBytes: Buffer.from(manifestSource), configBytes: Buffer.from(configSource) };
+}
+
+function validateIdentity(identity: AuthorizedImageInput['identity']) {
+  const manifestDigest = identity.manifestDigest;
+
+  if (
+    typeof identity.registry !== 'string' ||
+    !identity.registry ||
+    identity.registry.length > 253 ||
+    typeof identity.repository !== 'string' ||
+    !identity.repository ||
+    identity.repository.length > 1024 ||
+    !isDigest(manifestDigest)
+  ) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  const platform = canonicalPlatform(identity.platform);
+
+  return { manifestDigest, platform };
+}
+
+function verifyManifest(manifestBytes: Uint8Array, manifestDigest: string, configBytes: Uint8Array): string {
+  if (sha256(manifestBytes) !== manifestDigest) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  const manifest = parseBoundedJson(manifestBytes);
+
+  if (
+    !isObject(manifest) ||
+    manifest.schemaVersion !== 2 ||
+    typeof manifest.mediaType !== 'string' ||
+    !MANIFEST_TYPES.has(manifest.mediaType) ||
+    !Array.isArray(manifest.layers) ||
+    !isObject(manifest.config)
+  ) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  // Descriptor is extracted exclusively from the hashed child manifest.
+  const descriptor = manifest.config;
+
+  if (
+    !isDigest(descriptor.digest) ||
+    !Number.isSafeInteger(descriptor.size) ||
+    typeof descriptor.size !== 'number' ||
+    descriptor.size < 0 ||
+    descriptor.size !== configBytes.byteLength ||
+    typeof descriptor.mediaType !== 'string' ||
+    !CONFIG_TYPES.has(descriptor.mediaType) ||
+    sha256(configBytes) !== descriptor.digest
+  ) {
+    return fail('OCI_IDENTITY_REJECTED');
+  }
+
+  return descriptor.digest;
 }
 
 /** Internal to a module instance: receipts have no public brand or structural proof.
@@ -152,97 +258,13 @@ export function createVerifier() {
 
   return Object.freeze({
     verify(input: AuthorizedImageInput): object {
-      const manifestSource = input.manifestBytes;
-      const configSource = input.configBytes;
-
-      if (
-        !(manifestSource instanceof Uint8Array) ||
-        !(configSource instanceof Uint8Array) ||
-        manifestSource.buffer instanceof SharedArrayBuffer ||
-        configSource.buffer instanceof SharedArrayBuffer
-      ) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      if (
-        manifestSource.byteLength > POLICY.manifestBytes ||
-        configSource.byteLength > POLICY.configBytes ||
-        manifestSource.byteLength + configSource.byteLength > POLICY.totalBytes
-      ) {
-        return fail('CONFIG_LIMIT_EXCEEDED');
-      }
-
-      // Own copies before hashing/parsing. No await or callback between proof and rule input.
-      const manifestBytes = Buffer.from(manifestSource);
-      const configBytes = Buffer.from(configSource);
-      const identity = input.identity;
-      const manifestDigest = identity.manifestDigest;
-
-      if (
-        typeof identity.registry !== 'string' ||
-        !identity.registry ||
-        identity.registry.length > 253 ||
-        typeof identity.repository !== 'string' ||
-        !identity.repository ||
-        identity.repository.length > 1024 ||
-        !isDigest(manifestDigest)
-      ) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      const platform = canonicalPlatform(identity.platform);
-
-      if (sha256(manifestBytes) !== manifestDigest) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      const manifest = parseBoundedJson(manifestBytes);
-
-      if (
-        !isObject(manifest) ||
-        manifest.schemaVersion !== 2 ||
-        typeof manifest.mediaType !== 'string' ||
-        !MANIFEST_TYPES.has(manifest.mediaType) ||
-        !Array.isArray(manifest.layers) ||
-        !isObject(manifest.config)
-      ) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      // Descriptor is extracted exclusively from the hashed child manifest.
-      const descriptor = manifest.config;
-
-      if (
-        !isDigest(descriptor.digest) ||
-        !Number.isSafeInteger(descriptor.size) ||
-        typeof descriptor.size !== 'number' ||
-        descriptor.size < 0 ||
-        descriptor.size !== configBytes.byteLength ||
-        typeof descriptor.mediaType !== 'string' ||
-        !CONFIG_TYPES.has(descriptor.mediaType) ||
-        sha256(configBytes) !== descriptor.digest
-      ) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      const config = parseBoundedJson(configBytes);
-
-      if (!isObject(config)) {
-        return fail('INVALID_CONFIG');
-      }
-
-      if (
-        config.os !== platform.os ||
-        config.architecture !== platform.architecture ||
-        (config.variant === null ? undefined : config.variant) !== platform.variant
-      ) {
-        return fail('OCI_IDENTITY_REJECTED');
-      }
-
-      const user = validateMetadata(config);
+      const { manifestBytes, configBytes } = copyBoundedSources(input);
+      const { manifestDigest, platform } = validateIdentity(input.identity);
+      const configDigest = verifyManifest(manifestBytes, manifestDigest, configBytes);
+      const user = validateConfig(configBytes, platform);
       const verified = Object.freeze({
         manifestDigest,
-        configDigest: descriptor.digest,
+        configDigest,
         platform,
         ...(user === undefined ? {} : { user }),
       });

@@ -1,6 +1,6 @@
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
-import { scanChecks } from '@/shared/api/scans/scanTransport';
 import type { FormValues } from '../scanCreateSchema';
+import { canonicalChecks, parseStoredChecks } from './scanFormSelection';
 
 export type ImageScanDraft = {
   target: string;
@@ -52,11 +52,7 @@ export function parseImageScanDraft(raw: unknown): ImageScanDraft | null {
 
   const value = raw as Record<string, unknown>;
 
-  if (
-    typeof value.target !== 'string' ||
-    typeof value.manualOpen !== 'boolean' ||
-    !Array.isArray(value.checks)
-  ) {
+  if (typeof value.target !== 'string' || typeof value.manualOpen !== 'boolean') {
     return null;
   }
 
@@ -64,21 +60,9 @@ export function parseImageScanDraft(raw: unknown): ImageScanDraft | null {
     return null;
   }
 
-  if (
-    value.checks.some(
-      (check) => typeof check !== 'string' || !(scanChecks as readonly string[]).includes(check),
-    )
-  ) {
-    return null;
-  }
+  const checks = parseStoredChecks(value.checks);
 
-  const canonical = scanChecks.filter((check) => (value.checks as string[]).includes(check));
-
-  if (canonical.length !== value.checks.length) {
-    return null;
-  }
-
-  return { target: value.target, checks: canonical, manualOpen: value.manualOpen };
+  return checks ? { target: value.target, checks, manualOpen: value.manualOpen } : null;
 }
 
 export function readImageScanDraft(
@@ -112,7 +96,7 @@ export function writeImageScanDraft(
   }
 
   const target = draft.target && publicImageReference.safeParse(draft.target).success ? draft.target : '';
-  const checks = scanChecks.filter((check) => draft.checks.includes(check));
+  const checks = canonicalChecks(draft.checks);
   activeDraft = { subject, generation, marker, target, checks, manualOpen: draft.manualOpen };
 }
 

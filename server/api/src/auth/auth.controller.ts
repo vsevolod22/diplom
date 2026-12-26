@@ -139,6 +139,26 @@ function exactInput(body: unknown, keys: string[]): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
+function reportPreferencesInput(body: unknown): Parameters<AuthStore['putReportPreferences']>[1] {
+  const { subject, language, autoSummary, revision } = exactInput(body, [
+    'subject',
+    'language',
+    'autoSummary',
+    'revision',
+  ]);
+
+  if (
+    typeof subject !== 'string' ||
+    (language !== 'original' && language !== 'ru') ||
+    typeof autoSummary !== 'boolean' ||
+    revision !== REPORT_PREFERENCES_REVISION
+  ) {
+    return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+  }
+
+  return { subject, language, autoSummary, revision };
+}
+
 function nullableHex(value: unknown, length: number): value is string | null {
   return value === null || (typeof value === 'string' && value.length === length && !/[^0-9a-f]/.test(value));
 }
@@ -178,9 +198,7 @@ export class AuthController {
       return invalid(HttpStatus.CONFLICT, 'REGISTRATION_UNAVAILABLE');
     }
 
-    setCookie(res, this.store.createAuthenticatedSession(user, tokenFrom(req)), secure);
-
-    return user;
+    return this.authenticatedResponse(req, res, user, secure);
   }
 
   @Post('login')
@@ -198,6 +216,10 @@ export class AuthController {
       throw new UnauthorizedException({ errorCode: 'INVALID_CREDENTIALS' });
     }
 
+    return this.authenticatedResponse(req, res, user, secure);
+  }
+
+  private authenticatedResponse(req: Request, res: Response, user: User, secure: boolean): User {
     setCookie(res, this.store.createAuthenticatedSession(user, tokenFrom(req)), secure);
 
     return user;
@@ -247,40 +269,10 @@ export class AuthController {
   putReportPreferences(@Req() req: RouteRequest, @Body() body: unknown): Promise<ReportPreferences> {
     return this.safe(() => {
       const snapshot = this.checkSettingsMutation(req, 'report-preferences');
-      const { subject, language, autoSummary, revision } = exactInput(body, [
-        'subject',
-        'language',
-        'autoSummary',
-        'revision',
-      ]);
+      const input = reportPreferencesInput(body);
 
-      if (
-        typeof subject !== 'string' ||
-        (language !== 'original' && language !== 'ru') ||
-        typeof autoSummary !== 'boolean' ||
-        revision !== REPORT_PREFERENCES_REVISION
-      ) {
-        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-      }
-
-      return this.store.putReportPreferences(snapshot, { subject, language, autoSummary, revision });
+      return this.store.putReportPreferences(snapshot, input);
     });
-  }
-
-  private describeChatConsent(consent: ChatConsent, res: Response) {
-    if (consent.policyVersion) {
-      try {
-        const source = this.store.chatConsentSource?.(consent.policyVersion);
-
-        if (source) {
-          res.setHeader('X-Chat-Consent-Source', source);
-        }
-      } catch {
-        // A provider configuration failure must not block reading or revoking a grant.
-      }
-    }
-
-    return consent;
   }
 
   @Get('chat-consent')
@@ -288,11 +280,7 @@ export class AuthController {
   getChatConsent(@Req() req: RouteRequest, @Res({ passthrough: true }) res: Response): Promise<ChatConsent> {
     return this.safe(() => {
       this.checkSettingsRoute(req, 'GET', 'chat-consent');
-      const length = req.headers['content-length'];
-
-      if ((length !== undefined && length !== '0') || req.headers['transfer-encoding'] !== undefined) {
-        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-      }
+      this.checkEmptyBody(req);
 
       return this.describeChatConsent(this.store.getChatConsent(this.currentSession(req)), res);
     });
@@ -307,17 +295,46 @@ export class AuthController {
   ): Promise<ChatConsent> {
     return this.safe(() => {
       const snapshot = this.checkSettingsMutation(req, 'chat-consent');
-      const { subject, policyVersion, revision } = exactInput(body, ['subject', 'policyVersion', 'revision']);
+      const input = this.chatConsentInput(body);
 
-      if (typeof subject !== 'string' || !nullableHex(policyVersion, 64) || !nullableHex(revision, 32)) {
-        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-      }
-
-      return this.describeChatConsent(
-        this.store.putChatConsent(snapshot, { subject, policyVersion, revision }),
-        res,
-      );
+      return this.describeChatConsent(this.store.putChatConsent(snapshot, input), res);
     });
+  }
+
+  private checkEmptyBody(req: Request): void {
+    const length = req.headers['content-length'];
+
+    if ((length !== undefined && length !== '0') || req.headers['transfer-encoding'] !== undefined) {
+      return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+    }
+  }
+
+  private chatConsentInput(body: unknown): ChatConsent {
+    const { subject, policyVersion, revision } = exactInput(body, ['subject', 'policyVersion', 'revision']);
+
+    if (typeof subject !== 'string' || !nullableHex(policyVersion, 64) || !nullableHex(revision, 32)) {
+      return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+    }
+
+    return { subject, policyVersion, revision };
+  }
+
+  private describeChatConsent(consent: ChatConsent, res: Response): ChatConsent {
+    if (!consent.policyVersion) {
+      return consent;
+    }
+
+    try {
+      const source = this.store.chatConsentSource?.(consent.policyVersion);
+
+      if (source) {
+        res.setHeader('X-Chat-Consent-Source', source);
+      }
+    } catch {
+      // A provider configuration failure must not block reading or revoking a grant.
+    }
+
+    return consent;
   }
 
   @Post('change-password')

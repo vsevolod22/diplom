@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -13,14 +12,14 @@ import { AuthStore, REPORT_PREFERENCES_REVISION, type SessionSnapshot } from '..
 import { tokenFrom } from '../auth/auth.controller.js';
 import { HistoryService } from './history.service.js';
 import { HistoryRuntime } from './history-runtime.js';
+import type { HistoryStore } from './history-store.js';
 import { TranslationService } from './translation.service.js';
-import { SOURCE_HISTORY_NAMESPACE, historyUnavailable } from './history-contract.js';
+import { SOURCE_HISTORY_NAMESPACE, historyUnavailable, reportBinding } from './history-contract.js';
 import type { Identity } from '../security/identity.js';
-import { PUBLIC_LLM_REPORTS, ReportReader, type ReportContext } from './report-context.js';
-import { CEILINGS, policyFromEnvironment, publicFreePolicy, type LlmPolicy } from './policy.js';
-import { productionProvider, configError, type LlmProvider } from './openrouter-provider.js';
-import { openRouterTransportForPolicy } from './openrouter-transport.js';
-import { exact, validateReply } from './response.js';
+import { ReportReader, type ReportContext } from './report-context.js';
+import type { LlmPolicy } from './policy.js';
+import { configError } from './openrouter-provider.js';
+import { LlmRuntime } from './llm-runtime.js';
 import { LlmQuotaRuntime } from './quota-runtime.js';
 import { quotaUnavailable } from './quota-policy.js';
 import {
@@ -29,152 +28,86 @@ import {
   type BrowserRequest,
   type BrowserScanLocalOrigin,
 } from './browser-identity.js';
-import type { SummaryPublication } from './summary-result-cache.js';
+import type { SummaryPublication, SummaryResponse } from './summary-result-cache.js';
 import { SUMMARY_STORAGE } from './summary-record.js';
-import { selectSummaryReport, selectPreparedSummary } from './summary-context.js';
+import { selectSummaryReport } from './summary-context.js';
 import { requirePublicSummaryReport, supportsPublicSummary } from './summary-report-support.js';
 import type { QuotaLedger } from './quota-ledger.js';
-import {
-  publicCredentialStatus,
-  publicReadiness,
-  openAiReadiness,
-  moduleApiReadiness,
-} from './public-readiness.js';
-import {
-  OpenAiRuntimeResolver,
-  ModuleApiRuntimeResolver,
-  PaidProviderAdmission,
-  PROVIDER_RUNTIME_OPTIONS,
-  openRouterRuntime,
-  resolveProviderRuntime,
-  type ProviderRuntimeOptions,
-} from './provider-runtime.js';
+import { publicReadiness } from './public-readiness.js';
+import { resolveProviderRuntime } from './provider-runtime.js';
 import type { ProviderRuntimeSnapshot, RuntimeAttempt } from './provider-runtime-contract.js';
-import type { SummaryResponse } from './summary-result-cache.js';
-import { PUBLIC_OPENROUTER_KEY_FILE } from './public-key-file.js';
-import { abortDiagnostic, diagnose, diagnostic, stoppedDiagnostic } from './provider-diagnostic.js';
+import { abortDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
 import { markGitHubAttemptUsage } from './github-attempt-usage.js';
+import { GITHUB_FULL_SUMMARY_SELECTOR } from './github-summary-context.js';
 import {
-  GITHUB_FULL_SUMMARY_SELECTOR,
-  githubFullSummaryConsentVersion,
-  githubSummaryConsentVersion,
-} from './github-summary-context.js';
+  GITHUB_LUNA_LIFETIME_LIMIT,
+  isLuna,
+  lunaContextView,
+  selectionCounts,
+  unavailableLunaContext,
+  type GitHubLunaContext,
+} from './github-luna.js';
+import {
+  browserSummaryPolicy,
+  prepareSummaryCandidate,
+  requestBinding,
+  requireBrowserSummary,
+  requireCurrentSummary,
+  requireEvidence,
+  requireStandaloneSummary,
+  standaloneSummaryPolicy,
+  type SummaryIntent,
+} from './summary-request.js';
+import {
+  availableUsage,
+  browserSummaryResponse,
+  profileCounts,
+  standaloneSummaryResponse,
+} from './report-presentation.js';
+import { SummaryAttemptState } from './summary-attempt.js';
 
-@Injectable()
-export class LlmRuntime {
-  private readonly openAi: OpenAiRuntimeResolver;
-  private readonly moduleApi: ModuleApiRuntimeResolver;
-  constructor(
-    @Optional() @Inject(PUBLIC_LLM_REPORTS) private readonly publicReports = false,
-    @Optional() @Inject(PROVIDER_RUNTIME_OPTIONS) options?: ProviderRuntimeOptions,
-  ) {
-    const admission = new PaidProviderAdmission();
-    this.openAi = new OpenAiRuntimeResolver(options, admission);
-    this.moduleApi = new ModuleApiRuntimeResolver(options, admission);
-  }
-  resolve(): ProviderRuntimeSnapshot | null {
-    const selected = this.publicReports ? this.openAi.selected() : 'openrouter';
+export { LlmRuntime };
 
-    if (selected === null) {
-      return null;
-    }
-
-    if (selected === 'openai') {
-      return this.openAi.inspect().runtime;
-    }
-
-    if (selected === 'moduleapi') {
-      return this.moduleApi.inspect().runtime;
-    }
-
-    const policy = this.policy();
-
-    return policy ? openRouterRuntime(policy, () => this.provider()) : null;
-  }
-  openAiReadiness(quotaAvailable: boolean, historyAvailable: boolean) {
-    return this.publicReports && this.openAi.selected() === 'openai'
-      ? openAiReadiness(this.openAi, quotaAvailable, historyAvailable)
-      : null;
-  }
-  moduleApiReadiness(quotaAvailable: boolean, historyAvailable: boolean) {
-    return this.publicReports && this.moduleApi.selected() === 'moduleapi'
-      ? moduleApiReadiness(this.moduleApi, quotaAvailable, historyAvailable)
-      : null;
-  }
-  policy(env: NodeJS.ProcessEnv = process.env): LlmPolicy | null {
-    const policy = policyFromEnvironment(env);
-
-    if (
-      !this.publicReports &&
-      policy &&
-      (policy.timeoutMs > CEILINGS.timeoutMs || policy.outputTokens > CEILINGS.outputTokens)
-    ) {
-      return null;
-    }
-
-    return this.publicReports && !publicFreePolicy(policy) ? null : policy;
-  }
-  provider(env: NodeJS.ProcessEnv = process.env): LlmProvider {
-    if (
-      this.publicReports &&
-      (env.OPENROUTER_API_KEY_FILE !== PUBLIC_OPENROUTER_KEY_FILE || env.OPENROUTER_API_KEY !== undefined)
-    ) {
-      throw configError();
-    }
-
-    if (this.publicReports) {
-      const policy = this.policy(env);
-
-      if (!policy) {
-        throw configError();
-      }
-
-      return productionProvider(env, openRouterTransportForPolicy(policy));
-    }
-
-    return productionProvider(env);
-  }
-  credentialStatus() {
-    return publicCredentialStatus();
-  }
-}
 type SummaryAccess = {
   request: BrowserRequest;
   identity: Identity;
   session: SessionSnapshot;
   sourceFindingId?: string;
 };
-type SummaryIntent = 'automatic' | 'explicit';
-type GitHubLunaContext = {
-  scanId: string;
-  findingId: string;
-  reportVersion: string;
-  policyVersion: string | null;
-  estimateMicros: number | null;
-  remainingMicros: number | null;
-  admission: 'unavailable' | 'fits' | 'insufficient' | 'policy_fault' | 'already-sent';
-  explanation: string[] | null;
-  citations?: string[][] | null;
-  findingCount?: number | null;
-  selection?: { totalFindings: number; selectedFindings: number; omittedFindings: number } | null;
+type SummaryResult = {
+  report: ReportContext;
+  policy: ProviderRuntimeSnapshot;
+  value: SummaryResponse;
+  intent?: SummaryIntent;
+  expiresAt?: number;
 };
-const GITHUB_LUNA_LIFETIME_LIMIT = 5_000_000;
-const selectionCounts = (selection: ReportContext['contextSelection']) =>
-  selection === undefined
-    ? null
-    : {
-        totalFindings: selection.totalFindings,
-        selectedFindings: selection.selectedFindings,
-        omittedFindings: selection.omittedFindings,
-      };
+type SummaryGeneration = {
+  access: SummaryAccess;
+  scanId: string;
+  report: ReportContext;
+  policy: ProviderRuntimeSnapshot;
+  intent: SummaryIntent;
+  signal: AbortSignal;
+  expiresAt: number;
+};
+type ReservedSummary = SummaryGeneration & {
+  store: HistoryStore;
+  storageReservation: string;
+};
 
-function isLuna(policy: ProviderRuntimeSnapshot | null): policy is ProviderRuntimeSnapshot {
-  return (
-    !!policy &&
-    'provider' in policy.summaryPolicy &&
-    policy.summaryPolicy.provider === 'ModuleAPI' &&
-    policy.summaryPolicy.policy.model === 'gpt-6-luna'
-  );
+function stoppedRequest(signal: AbortSignal) {
+  const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
+  stoppedDiagnostic(signal, error);
+
+  return error;
+}
+
+function requireActiveCaller(signal: AbortSignal) {
+  if (signal.aborted) {
+    const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
+    stoppedDiagnostic(signal, error);
+    throw error;
+  }
 }
 
 @Injectable()
@@ -193,36 +126,31 @@ export class LlmService {
     private readonly localOrigin: BrowserScanLocalOrigin = 'http://127.0.0.1:8080',
     @Optional() @Inject(HistoryRuntime) private readonly historyRuntime = new HistoryRuntime(),
   ) {}
-  history(): HistoryService {
-    if (!this.auth) {
-      return historyUnavailable();
-    }
-
-    return (this.historyService ??= new HistoryService(
-      this.auth,
+  private createHistory(auth: AuthStore, namespace?: string) {
+    return new HistoryService(
+      auth,
       this.reports,
       this.runtime,
       this.quotas,
       (owner) => this.acquire(owner),
       this.localOrigin,
       this.historyRuntime,
-    ));
+      namespace,
+    );
+  }
+  history(): HistoryService {
+    if (!this.auth) {
+      return historyUnavailable();
+    }
+
+    return (this.historyService ??= this.createHistory(this.auth));
   }
   githubHistory(): HistoryService {
     if (!this.auth) {
       return historyUnavailable();
     }
 
-    return (this.sourceHistoryService ??= new HistoryService(
-      this.auth,
-      this.reports,
-      this.runtime,
-      this.quotas,
-      (owner) => this.acquire(owner),
-      this.localOrigin,
-      this.historyRuntime,
-      SOURCE_HISTORY_NAMESPACE,
-    ));
+    return (this.sourceHistoryService ??= this.createHistory(this.auth, SOURCE_HISTORY_NAMESPACE));
   }
   translation(): TranslationService {
     if (!this.auth || this.localOrigin !== 'http://127.0.0.1:8081') {
@@ -313,33 +241,6 @@ export class LlmService {
       throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
     }
   }
-  private currentSummary(
-    report: ReportContext,
-    policy: ProviderRuntimeSnapshot,
-    fresh: ReportContext,
-    current: ProviderRuntimeSnapshot | null,
-    signal?: AbortSignal,
-  ) {
-    if (signal?.aborted) {
-      throw new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-    }
-
-    if (
-      fresh.reportVersion !== report.reportVersion ||
-      fresh.digest !== report.digest ||
-      fresh.platform !== report.platform
-    ) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-    }
-
-    if (current?.version !== policy.version) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-    }
-
-    if (!current?.durableSummary || current.provider !== policy.provider) {
-      throw configError();
-    }
-  }
   private assertSummaryDeadline(expiresAt?: number): void {
     // Synchronous SQLite work can cross expiry before the timer gets a turn.
     if (expiresAt !== undefined && Date.now() >= expiresAt) {
@@ -352,13 +253,10 @@ export class LlmService {
   }
   private summaryPublication(
     access: SummaryAccess,
-    report: ReportContext,
-    policy: ProviderRuntimeSnapshot,
-    value: SummaryPublication['value'],
+    result: SummaryResult,
     signal?: AbortSignal,
-    expiresAt?: number,
-    intent?: SummaryIntent,
   ): SummaryPublication {
+    const { report, policy, value, expiresAt, intent } = result;
     this.assertSummaryDeadline(expiresAt);
     const body = JSON.stringify(value);
 
@@ -366,7 +264,7 @@ export class LlmService {
       value: JSON.parse(body) as SummaryPublication['value'],
       write: (action) =>
         this.withSummary(access, report.scanId, (fresh, current) => {
-          this.currentSummary(report, policy, fresh, current, signal);
+          requireCurrentSummary(report, policy, fresh, current, signal);
           // Re-read and validate at the final fence too: a replaced DB, corrupt row or
           // intervening summary replacement cannot publish a previously loaded copy.
           const stored = this.historyRuntime
@@ -402,7 +300,7 @@ export class LlmService {
         throw new NotFoundException({ errorCode: 'LLM_SUMMARY_MISSING' });
       }
 
-      return this.summaryPublication(access, report, policy, value);
+      return this.summaryPublication(access, { report, policy, value });
     });
   }
   githubLunaContext(
@@ -413,20 +311,10 @@ export class LlmService {
   ): void {
     const access = this.summaryAccess(request, findingId);
     this.withSummary(access, scanId, (report, policy) => {
-      const base = { scanId, findingId, reportVersion: report.reportVersion };
-      const fullReport = findingId === GITHUB_FULL_SUMMARY_SELECTOR;
-      const counts = fullReport ? { findingCount: report.findingCount, selection: null } : {};
+      const target = { scanId, findingId, reportVersion: report.reportVersion };
 
       if (!isLuna(policy) || !policy.durableSummary) {
-        write({
-          ...base,
-          policyVersion: null,
-          estimateMicros: null,
-          remainingMicros: null,
-          admission: 'unavailable',
-          explanation: null,
-          ...counts,
-        });
+        write(unavailableLunaContext(target, report));
 
         return;
       }
@@ -434,69 +322,32 @@ export class LlmService {
       const stored = this.historyRuntime
         .summaryStore()
         .readSummary(access.identity.subject, report, policy.summaryPolicy);
-      const policyVersion = fullReport
-        ? githubFullSummaryConsentVersion(policy.version)
-        : githubSummaryConsentVersion(policy.version);
-      const citations = stored?.hypotheses.map((item) => item.citations) ?? null;
+      const view = lunaContextView(target, report, policy, stored);
       const ledger = this.quotas.ledger();
       let prepared, selection;
       try {
-        const selected = selectPreparedSummary(
-          report,
-          policy.findings,
-          ledger.policy.requestInput,
-          policy.prepareSummary,
-        );
+        const selected = prepareSummaryCandidate(report, policy, ledger.policy.requestInput);
         prepared = selected.prepared;
         selection = selectionCounts(selected.report.contextSelection);
       } catch {
         // The full source report can exceed the fixed context budget even after
         // mandatory-first selection. Do not advertise a send that cannot be prepared.
-        write({
-          ...base,
-          policyVersion,
-          estimateMicros: null,
-          remainingMicros: null,
-          admission: 'unavailable',
-          explanation: stored?.hypotheses.map((item) => item.text) ?? null,
-          ...(fullReport
-            ? {
-                findingCount: report.findingCount,
-                selection: selectionCounts(stored?.contextSelection) ?? null,
-                citations,
-              }
-            : {}),
-        });
+        write(view());
 
         return;
       }
       const storedCounts = selectionCounts(stored?.contextSelection);
-      const binding = {
-        subject: access.identity.subject,
-        scanId,
-        reportVersion: report.reportVersion,
-        policyVersion: policy.providerPolicyVersion,
-        requestHash: prepared.hash,
-      };
+      const binding = requestBinding(access.identity.subject, scanId, report, policy, prepared);
       const snapshot = prepared.snapshot(ledger, binding);
       const alreadySent = !stored && prepared.alreadySent?.(ledger, binding);
-      const admission =
-        snapshot.lifetimeBudget?.limitMicros === GITHUB_LUNA_LIFETIME_LIMIT
-          ? alreadySent
-            ? 'already-sent'
-            : snapshot.admission.status
-          : 'unavailable';
-      write({
-        ...base,
-        policyVersion,
-        estimateMicros: prepared.reserve.costMicros,
-        remainingMicros: snapshot.lifetimeBudget?.remainingMicros ?? null,
-        admission,
-        explanation: stored?.hypotheses.map((item) => item.text) ?? null,
-        ...(fullReport
-          ? { citations, findingCount: report.findingCount, selection: storedCounts ?? selection ?? null }
-          : {}),
-      });
+      write(
+        view({
+          costMicros: prepared.reserve.costMicros,
+          snapshot,
+          alreadySent,
+          selection: storedCounts ?? selection,
+        }),
+      );
     });
   }
   async summaryForBrowser(
@@ -531,15 +382,7 @@ export class LlmService {
         newLunaEstimate = result.expiresAt !== undefined;
       }
 
-      const publication = this.summaryPublication(
-        access,
-        result.report,
-        result.policy,
-        result.value,
-        signal,
-        result.expiresAt,
-        result.intent,
-      );
+      const publication = this.summaryPublication(access, result, signal);
 
       if (sourceFindingId === undefined) {
         return publication;
@@ -563,77 +406,166 @@ export class LlmService {
       throw lunaFailure(error);
     }
   }
-  private async generatePublicSummary(
-    access: SummaryAccess,
-    scanId: string,
-    body: unknown,
-    signal: AbortSignal,
-  ) {
+  private admitSummary(access: SummaryAccess, scanId: string, body: unknown) {
     const { report, intent, consent } = this.auth!.guardSession(
       access.session,
       () => {
         const identity = this.summaryIdentity(access, true);
         const report = this.readSummaryReport(access, identity, scanId);
-
-        // Unmarked public POSTs are ambiguous: an already-open tab could be auto-sending.
-        // The separate standalone route still accepts its original two-field envelope.
-        if (
-          !exact(body, ['reportVersion', 'consent', 'intent']) ||
-          (body.intent !== 'automatic' && body.intent !== 'explicit')
-        ) {
-          throw new BadRequestException({ errorCode: 'LLM_INVALID_REQUEST' });
-        }
-
-        if (access.sourceFindingId !== undefined && body.intent !== 'explicit') {
-          throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
-        }
-
-        if (!exact(body.consent, ['accepted', 'policyVersion']) || body.consent.accepted !== true) {
-          throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
-        }
-
-        if (body.reportVersion !== report.reportVersion) {
-          throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-        }
-
-        requirePublicSummaryReport(report);
-        const intent: SummaryIntent = body.intent;
+        requireBrowserSummary(body, report, access.sourceFindingId);
+        const intent = body.intent;
         this.requireSummaryPreference(access, intent);
 
         return { report, intent, consent: body.consent };
       },
       SUMMARY_STORAGE.busyMs,
     );
-    const policy = resolveProviderRuntime(this.runtime);
+    const policy = browserSummaryPolicy(
+      resolveProviderRuntime(this.runtime),
+      report,
+      consent,
+      access.sourceFindingId,
+    );
 
-    if (!policy?.durableSummary) {
-      throw configError();
+    return { report, policy, intent };
+  }
+  private startSummaryDeadline(signal: AbortSignal, policy: ProviderRuntimeSnapshot) {
+    const controller = new AbortController();
+    const abort = () => abortDiagnostic(controller, 'caller_abort');
+    signal.addEventListener('abort', abort, { once: true });
+
+    if (signal.aborted) {
+      abort();
     }
 
+    const expiresAt = Date.now() + policy.timeoutMs;
+    const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
+    let rejectStopped!: (error: unknown) => void;
+    const stopped = new Promise<never>((_, reject) => {
+      rejectStopped = reject;
+    });
+    const onStopped = () => rejectStopped(stoppedRequest(controller.signal));
+
+    if (controller.signal.aborted) {
+      onStopped();
+    } else {
+      controller.signal.addEventListener('abort', onStopped, { once: true });
+    }
+
+    void stopped.catch(() => {});
+
+    return {
+      signal: controller.signal,
+      expiresAt,
+      stopped,
+      close() {
+        clearTimeout(deadline);
+        signal.removeEventListener('abort', abort);
+        controller.signal.removeEventListener('abort', onStopped);
+        controller.abort();
+      },
+    };
+  }
+  private withCurrentSummary<T>(generation: SummaryGeneration, action: (fresh: ReportContext) => T): T {
+    const { access, scanId, report, policy, intent, signal } = generation;
+
+    return this.withSummary(access, scanId, (fresh, current) => {
+      requireCurrentSummary(report, policy, fresh, current, signal);
+      this.requireSummaryPreference(access, intent);
+
+      return action(fresh);
+    });
+  }
+  // Reservation and dispatch enter the same synchronous guards independently.
+  private withReservedSummary(reserved: ReservedSummary, ledger: QuotaLedger, action: () => void) {
+    const { access, scanId, store, storageReservation, expiresAt } = reserved;
+    this.withCurrentSummary(reserved, () => {
+      this.assertSummaryDeadline(expiresAt);
+      store.guardSummaryReservation(
+        access.identity.subject,
+        scanId,
+        storageReservation,
+        () =>
+          ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
+            this.assertSummaryDeadline(expiresAt);
+            action();
+          }),
+        access.sourceFindingId,
+      );
+    });
+  }
+  private beforeSummarySend(reserved: ReservedSummary) {
+    const { access, scanId, report, policy, intent, signal, expiresAt, store, storageReservation } = reserved;
+    // The enclosing fence already holds the report writer lock. Re-read under
+    // that lock; opening another withSummaryReport would self-block.
+    this.auth!.guardSession(
+      access.session,
+      () => {
+        const identity = this.summaryIdentity(access);
+        const fresh = this.readSummaryReport(access, identity, scanId);
+        requireCurrentSummary(report, policy, fresh, resolveProviderRuntime(this.runtime), signal);
+        this.requireSummaryPreference(access, intent);
+        this.assertSummaryDeadline(expiresAt);
+        store.guardSummaryReservation(
+          access.identity.subject,
+          scanId,
+          storageReservation,
+          () => {},
+          access.sourceFindingId,
+        );
+      },
+      SUMMARY_STORAGE.busyMs,
+    );
+    // Check again after COMMIT and timeout restoration while dispatch can still be compensated.
+    this.assertSummaryDeadline(expiresAt);
+
+    if (signal.aborted) {
+      throw stoppedRequest(signal);
+    }
+  }
+  private summaryOperation(
+    reserved: ReservedSummary,
+    ledger: QuotaLedger,
+    attempt: RuntimeAttempt<SummaryResponse>,
+    state: SummaryAttemptState,
+  ) {
+    const { signal } = reserved;
+    const operation = Promise.resolve().then(() =>
+      attempt.generate(
+        signal,
+        (dispatchAndSend) =>
+          this.withReservedSummary(reserved, ledger, () => {
+            if (signal.aborted) {
+              throw stoppedRequest(signal);
+            }
+
+            dispatchAndSend();
+          }),
+        () => {
+          state.observed = true;
+        },
+        () => {
+          this.beforeSummarySend(reserved);
+          state.dispatched = true;
+        },
+      ),
+    );
+
+    return state.track(operation);
+  }
+  private async generatePublicSummary(
+    access: SummaryAccess,
+    scanId: string,
+    body: unknown,
+    signal: AbortSignal,
+  ) {
+    const { report, policy, intent } = this.admitSummary(access, scanId, body);
     const source = access.sourceFindingId !== undefined;
-
-    if (source && !isLuna(policy)) {
-      throw configError();
-    }
-
     const fullReport = access.sourceFindingId === GITHUB_FULL_SUMMARY_SELECTOR;
-    const consentVersion = source
-      ? fullReport
-        ? githubFullSummaryConsentVersion(policy.version)
-        : githubSummaryConsentVersion(policy.version)
-      : policy.version;
-
-    if (consent.policyVersion !== consentVersion) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-    }
-
-    if (!report.findings.length) {
-      throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
-    }
 
     if (source) {
       const stored = this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, signal);
+        requireCurrentSummary(report, policy, fresh, current, signal);
 
         return this.historyRuntime
           .summaryStore()
@@ -645,51 +577,15 @@ export class LlmService {
       }
     }
 
-    const release = this.acquire(access.identity.subject),
-      controller = new AbortController();
-    const withCurrent = <T>(action: (fresh: ReportContext) => T): T =>
-      this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, controller.signal);
-        this.requireSummaryPreference(access, intent);
-
-        return action(fresh);
-      });
-    const abort = () => abortDiagnostic(controller, 'caller_abort');
-    signal.addEventListener('abort', abort, { once: true });
-
-    if (signal.aborted) {
-      abort();
-    }
-
-    const expiresAt = Date.now() + policy.timeoutMs;
-    const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
+    const release = this.acquire(access.identity.subject);
+    const deadline = this.startSummaryDeadline(signal, policy);
+    const { expiresAt, stopped } = deadline;
+    const generation = { access, scanId, report, policy, intent, signal: deadline.signal, expiresAt };
+    const state = new SummaryAttemptState();
     let attempt: RuntimeAttempt<SummaryResponse> | undefined;
     let releaseStorage: (() => void) | undefined;
-    let dispatched = false,
-      observed = false,
-      settled = false,
-      validated = false;
-    const stop = () => {
-      const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
-      stoppedDiagnostic(controller.signal, error);
-
-      return error;
-    };
-    let rejectStopped!: (error: unknown) => void;
-    const stopped = new Promise<never>((_, reject) => {
-      rejectStopped = reject;
-    });
-    const onStopped = () => rejectStopped(stop());
-
-    if (controller.signal.aborted) {
-      onStopped();
-    } else {
-      controller.signal.addEventListener('abort', onStopped, { once: true });
-    }
-
-    void stopped.catch(() => {});
     try {
-      const { store, storageReservation } = withCurrent(() => {
+      const reserved = this.withCurrentSummary(generation, () => {
         this.assertSummaryDeadline(expiresAt);
         const store = this.historyRuntime.summaryStore();
         const storageReservation = store.reserveSummary(
@@ -701,47 +597,24 @@ export class LlmService {
         releaseStorage = () =>
           store.releaseSummary(access.identity.subject, scanId, storageReservation, access.sourceFindingId);
 
-        return { store, storageReservation };
+        return { ...generation, store, storageReservation };
       });
+      const { store, storageReservation } = reserved;
       const ledger = this.quotas.ledger();
 
       if (source && ledger.policy.lifetimeUserCostMicros !== GITHUB_LUNA_LIFETIME_LIMIT) {
         throw quotaUnavailable();
       }
 
-      const selected = selectPreparedSummary(
-        report,
-        policy.findings,
-        ledger.policy.requestInput,
-        policy.prepareSummary,
-      );
-      // Re-enter the same synchronous guards separately for reservation and dispatch.
-      const withReservedSummary = (action: () => void) =>
-        withCurrent(() => {
-          this.assertSummaryDeadline(expiresAt);
-          store.guardSummaryReservation(
-            access.identity.subject,
-            scanId,
-            storageReservation,
-            () =>
-              ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
-                this.assertSummaryDeadline(expiresAt);
-                action();
-              }),
-            access.sourceFindingId,
-          );
-        });
+      const selected = prepareSummaryCandidate(report, policy, ledger.policy.requestInput);
       let prepared = selected.prepared;
       let result: SummaryResponse;
       for (let index = 0; ; index++) {
-        withReservedSummary(() => {
-          attempt = prepared.reserveAttempt(ledger, {
-            subject: access.identity.subject,
-            scanId,
-            reportVersion: report.reportVersion,
-            policyVersion: policy.providerPolicyVersion,
-            requestHash: prepared.hash,
-          });
+        this.withReservedSummary(reserved, ledger, () => {
+          attempt = prepared.reserveAttempt(
+            ledger,
+            requestBinding(access.identity.subject, scanId, report, policy, prepared),
+          );
         });
 
         if (!attempt) {
@@ -751,106 +624,24 @@ export class LlmService {
         // Reservation/guard COMMIT and busy-timeout restoration can cross expiry.
         this.assertSummaryDeadline(expiresAt);
         const boundAttempt = attempt;
-        dispatched = false;
-        observed = false;
-        settled = false;
-        let rejected = false;
-        const operation = Promise.resolve()
-          .then(() =>
-            boundAttempt.generate(
-              controller.signal,
-              (dispatchAndSend) =>
-                withReservedSummary(() => {
-                  if (controller.signal.aborted) {
-                    throw stop();
-                  }
-
-                  dispatchAndSend();
-                }),
-              () => {
-                observed = true;
-              },
-              () => {
-                // The enclosing fence already holds the report writer lock. Re-read
-                // under that lock; opening another withSummaryReport would self-block.
-                this.auth!.guardSession(
-                  access.session,
-                  () => {
-                    const identity = this.summaryIdentity(access);
-                    const fresh = this.readSummaryReport(access, identity, scanId);
-                    this.currentSummary(
-                      report,
-                      policy,
-                      fresh,
-                      resolveProviderRuntime(this.runtime),
-                      controller.signal,
-                    );
-                    this.requireSummaryPreference(access, intent);
-                    this.assertSummaryDeadline(expiresAt);
-                    store.guardSummaryReservation(
-                      access.identity.subject,
-                      scanId,
-                      storageReservation,
-                      () => {},
-                      access.sourceFindingId,
-                    );
-                  },
-                  SUMMARY_STORAGE.busyMs,
-                );
-                // All nested safety checks, COMMITs and timeout restorations must
-                // finish before the final check. Quota can still compensate this
-                // fresh dispatch if we throw here; after return it enters send.
-                this.assertSummaryDeadline(expiresAt);
-
-                if (controller.signal.aborted) {
-                  throw stop();
-                }
-
-                dispatched = true;
-              },
-            ),
-          )
-          .then(
-            (value) => {
-              settled = true;
-
-              return value;
-            },
-            (error) => {
-              settled = true;
-              rejected = true;
-              throw error;
-            },
-          );
+        const operation = this.summaryOperation(reserved, ledger, boundAttempt, state);
         try {
           result = await Promise.race([operation, stopped]);
 
-          if (!observed) {
+          if (!state.observed) {
             throw quotaUnavailable();
           }
 
-          validated = true;
+          state.validated = true;
           break;
         } catch (error) {
-          const detail = diagnostic(error);
-
-          if (
-            source ||
-            index !== 0 ||
-            policy.provider !== 'ModuleAPI' ||
-            !policy.prepareSummaryCorrection ||
-            !rejected ||
-            !settled ||
-            !observed ||
-            detail?.phase !== 'content' ||
-            detail.reason !== 'invalid_json'
-          ) {
+          if (!state.canCorrect(error, policy, source, index)) {
             throw error;
           }
 
           // Never turn an abort/deadline race into a second paid request. Correction
           // preserves the exact selection and the original storage token/deadline.
-          withCurrent(() => {
+          this.withCurrentSummary(generation, () => {
             this.assertSummaryDeadline(expiresAt);
             store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
           });
@@ -863,32 +654,11 @@ export class LlmService {
           prepared = policy.prepareSummaryCorrection(selected.report);
         }
       }
-      withCurrent(() => {});
+      this.withCurrentSummary(generation, () => {});
       const selection = selected.report.contextSelection;
-      const value: SummaryResponse = fullReport
-        ? {
-            ...result,
-            sourceSelection: 'all',
-            findingCount: report.findingCount,
-            coverage: report.coverage,
-            ...(selection ? { contextSelection: selection } : {}),
-          }
-        : selection
-          ? {
-              ...result,
-              findingCount: report.findingCount,
-              identifierCounts: report.identifierCounts,
-              findingCounts: report.findingCounts,
-              coverage: report.coverage,
-              contextSelection: selection,
-            }
-          : result;
+      const value = browserSummaryResponse(result, report, selection, fullReport, policy);
 
-      if (Buffer.byteLength(JSON.stringify(value)) > policy.responseBytes) {
-        throw new ServiceUnavailableException({ errorCode: 'LLM_RESPONSE_LIMIT' });
-      }
-
-      const stored = withCurrent((fresh) => {
+      const stored = this.withCurrentSummary(generation, (fresh) => {
         // Owner admission, deadline and auth/report fences stay held through the
         // token-bound FULL commit. HTTP publication follows a fresh durable read.
         return store.writeSummary(
@@ -911,9 +681,9 @@ export class LlmService {
           : new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
 
       if (source) {
-        markGitHubAttemptUsage(failure, dispatched, observed);
+        markGitHubAttemptUsage(failure, state.dispatched, state.observed);
 
-        if (validated) {
+        if (state.validated) {
           diagnose(failure, 'publication', 'rejected');
         }
       }
@@ -922,7 +692,7 @@ export class LlmService {
     } finally {
       // A conclusively settled, usage-observed operation no longer needs capacity,
       // even on rejection. UNKNOWN/in-flight work retains its hold; no quota refund.
-      if (!dispatched || (settled && observed)) {
+      if (state.canReleaseStorage) {
         try {
           releaseStorage?.();
         } catch {
@@ -935,10 +705,7 @@ export class LlmService {
       } catch {
         /* Never infer a refund for a dispatched/unknown attempt. */
       }
-      clearTimeout(deadline);
-      signal.removeEventListener('abort', abort);
-      controller.signal.removeEventListener('abort', onStopped);
-      controller.abort();
+      deadline.close();
       release();
     }
   }
@@ -959,23 +726,13 @@ export class LlmService {
     const policy = supported ? resolveProviderRuntime(this.runtime) : null;
 
     return {
-      scanId: report.scanId,
-      digest: report.digest,
-      platform: report.platform,
-      reportVersion: report.reportVersion,
+      ...reportBinding(report),
       policyVersion: policy?.version ?? null,
       disclosure: policy ? policy.disclosure(report) : null,
       enabled: policy !== null,
       ...(!supported ? { unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT' as const } : {}),
       ...(this.summaryCacheEnabled() ? { summaryResultRead: supported } : {}),
-      ...(report.profile
-        ? {
-            findingCount: report.findingCount,
-            findingCounts: report.findingCounts,
-            identifierCounts: report.identifierCounts,
-            coverage: report.coverage,
-          }
-        : {}),
+      ...(report.profile ? profileCounts(report) : {}),
     };
   }
   readiness(identity: Identity, scanId: string) {
@@ -1025,10 +782,7 @@ export class LlmService {
     }
 
     return {
-      scanId: report.scanId,
-      digest: report.digest,
-      platform: report.platform,
-      reportVersion: report.reportVersion,
+      ...reportBinding(report),
       ...(this.runtime.moduleApiReadiness?.(quotaAvailable, historyAvailable) ??
         this.runtime.openAiReadiness?.(quotaAvailable, historyAvailable) ??
         publicReadiness(
@@ -1041,12 +795,7 @@ export class LlmService {
   }
   usage(identity: Identity, scanId: string) {
     const report = this.reports.read(identity, scanId);
-    const binding = {
-      scanId: report.scanId,
-      digest: report.digest,
-      platform: report.platform,
-      reportVersion: report.reportVersion,
-    };
+    const binding = reportBinding(report);
     const policy = resolveProviderRuntime(this.runtime);
     const flags = {
       integrationEnabled: policy !== null,
@@ -1059,19 +808,9 @@ export class LlmService {
       // Exact producer, no provider/key/reservation. Unknown candidate is not fits.
       if (policy?.chatEnabled && report.findings.length > 0) {
         try {
-          const { prepared } = selectPreparedSummary(
-            report,
-            policy.findings,
-            ledger.policy.requestInput,
-            policy.prepareSummary,
-          );
-          snapshot = prepared.snapshot(ledger, {
-            subject: identity.subject,
-            scanId,
-            reportVersion: report.reportVersion,
-            policyVersion: policy.providerPolicyVersion,
-            requestHash: prepared.hash,
-          });
+          const { prepared } = prepareSummaryCandidate(report, policy, ledger.policy.requestInput);
+          const candidate = requestBinding(identity.subject, scanId, report, policy, prepared);
+          snapshot = prepared.snapshot(ledger, candidate);
         } catch {
           /* Counters remain useful without an admissible exact candidate. */
         }
@@ -1081,11 +820,7 @@ export class LlmService {
         ...binding,
         ...flags,
         quotaEnabled: true,
-        available: true,
-        ...snapshot,
-        ...(policy && policy.provider !== 'OpenRouter'
-          ? { monetaryLimit: snapshot.monetaryLimit ?? 'capped' }
-          : {}),
+        ...availableUsage(snapshot, policy),
       };
     } catch {
       return {
@@ -1109,18 +844,7 @@ export class LlmService {
     // Owner and explicit opt-in precede even provider/key configuration inspection.
     const identity = authorize();
     const report = this.reports.read(identity, scanId);
-
-    if (!exact(body, ['reportVersion', 'consent'])) {
-      throw new BadRequestException({ errorCode: 'LLM_INVALID_REQUEST' });
-    }
-
-    if (!exact(body.consent, ['accepted', 'policyVersion']) || body.consent.accepted !== true) {
-      throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
-    }
-
-    if (body.reportVersion !== report.reportVersion) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-    }
+    requireStandaloneSummary(body, report);
 
     // Owner, mutation headers and consent checks remain first. An unsupported
     // owned report is not a missing scan and cannot enter public generation.
@@ -1128,24 +852,7 @@ export class LlmService {
       requirePublicSummaryReport(report);
     }
 
-    const policy = this.runtime.policy();
-
-    if (!policy) {
-      throw configError();
-    }
-
-    if (body.consent.policyVersion !== policy.version) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-    }
-
-    if (
-      !report.profile &&
-      (report.findings.length > policy.findings ||
-        Buffer.byteLength(JSON.stringify(report)) > policy.requestBytes)
-    ) {
-      throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' });
-    }
-
+    const policy = standaloneSummaryPolicy(this.runtime.policy(), report, body);
     const releaseCapacity = this.acquire(identity.subject);
     const controller = new AbortController();
     const abort = () => abortDiagnostic(controller, 'caller_abort');
@@ -1156,34 +863,18 @@ export class LlmService {
     let sentReport = report;
     try {
       this.current(authorize, identity, report, policy, signal);
-
-      // Every published hypothesis requires a real finding citation. An empty set
-      // cannot support a reply; refuse locally, not after a paid/impossible request.
-      if (!report.findings.length) {
-        throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
-      }
+      requireEvidence(report);
 
       // Browser persistence preflight covers both public and legacy reports after
       // consent/current-report checks, before provider/key access or quota reservation.
       beforeProvider?.(report, policy);
       const provider = this.runtime.provider();
-
-      if (signal.aborted) {
-        const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-        stoppedDiagnostic(signal, error);
-        throw error;
-      }
+      requireActiveCaller(signal);
 
       const stopped = new Promise<never>((_, reject) =>
-        controller.signal.addEventListener(
-          'abort',
-          () => {
-            const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
-            stoppedDiagnostic(controller.signal, error);
-            reject(error);
-          },
-          { once: true },
-        ),
+        controller.signal.addEventListener('abort', () => reject(stoppedRequest(controller.signal)), {
+          once: true,
+        }),
       );
       // Admission can throw before Promise.race attaches its rejection handler.
       void stopped.catch(() => {});
@@ -1242,24 +933,8 @@ export class LlmService {
 
       const reply = await Promise.race([operation, stopped]);
       this.current(authorize, identity, report, policy, signal);
-      const result = validateReply(reply, sentReport, policy.freeOnly);
-      const selection = sentReport.contextSelection;
-      const response = selection
-        ? {
-            ...result,
-            findingCount: report.findingCount,
-            identifierCounts: report.identifierCounts,
-            findingCounts: report.findingCounts,
-            coverage: report.coverage,
-            contextSelection: selection,
-          }
-        : result;
 
-      if (Buffer.byteLength(JSON.stringify(response)) > policy.responseBytes) {
-        throw new ServiceUnavailableException({ errorCode: 'LLM_RESPONSE_LIMIT' });
-      }
-
-      return { value: response, report, policy };
+      return { value: standaloneSummaryResponse(reply, report, sentReport, policy), report, policy };
     } catch (error) {
       if (error instanceof HttpException) {
         throw error;
@@ -1290,12 +965,7 @@ export class LlmService {
     policy: LlmPolicy,
     signal: AbortSignal,
   ) {
-    if (signal.aborted) {
-      const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-      stoppedDiagnostic(signal, error);
-      throw error;
-    }
-
+    requireActiveCaller(signal);
     const currentIdentity = authorize();
 
     if (currentIdentity.subject !== initial.subject || !currentIdentity.scope.includes('scan:read')) {

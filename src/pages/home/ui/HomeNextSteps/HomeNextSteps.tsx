@@ -67,17 +67,29 @@ function getSnapPoints(rail: HTMLDivElement) {
   return Array.from(cards, (card, index) => (index === LAST_STEP ? limit : card.offsetLeft));
 }
 
-function closestStep(points: number[], left: number) {
-  return points.reduce(
+function readRailPosition(rail: HTMLDivElement) {
+  const points = getSnapPoints(rail);
+  const left = rail.scrollLeft;
+  const current = points.reduce(
     (closest, point, index) => (Math.abs(left - point) < Math.abs(left - points[closest]) ? index : closest),
     0,
   );
+
+  return { points, current };
 }
 
-export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
-  const id = useId();
-  const titleId = `${id}-runbook-title`;
-  const railId = `${id}-runbook-rail`;
+type StepDestination = (current: number) => number;
+
+const previousStep: StepDestination = (current) => current - 1;
+const nextStep: StepDestination = (current) => current + 1;
+const keyboardDestinations = new Map<string, StepDestination>([
+  ['ArrowLeft', previousStep],
+  ['ArrowRight', nextStep],
+  ['Home', () => 0],
+  ['End', () => LAST_STEP],
+]);
+
+function useStepRail(reducedMotion: boolean) {
   const railRef = useRef<HTMLDivElement>(null);
   const autoScroll = useRef<{ stop: () => void } | null>(null);
   const [activeStep, setActiveStep] = useState(0);
@@ -94,6 +106,10 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
 
   useEffect(() => stopAutoScroll, [stopAutoScroll]);
 
+  const syncStep = useCallback((rail: HTMLDivElement) => {
+    setActiveStep(readRailPosition(rail).current);
+  }, []);
+
   useEffect(() => {
     const rail = railRef.current;
 
@@ -101,7 +117,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
       return;
     }
 
-    const sync = () => setActiveStep(closestStep(getSnapPoints(rail), rail.scrollLeft));
+    const sync = () => syncStep(rail);
     sync();
 
     if (typeof ResizeObserver === 'undefined') {
@@ -112,7 +128,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
     observer.observe(rail);
 
     return () => observer.disconnect();
-  }, []);
+  }, [syncStep]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -162,7 +178,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
     [stopAutoScroll],
   );
 
-  function navigate(action: 'previous' | 'next' | 'first' | 'last') {
+  function navigate(destination: StepDestination) {
     const rail = railRef.current;
 
     if (!rail) {
@@ -170,11 +186,8 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
     }
 
     stopAutoScroll();
-    const points = getSnapPoints(rail);
-    const current = closestStep(points, rail.scrollLeft);
-    const destination =
-      action === 'first' ? 0 : action === 'last' ? LAST_STEP : current + (action === 'next' ? 1 : -1);
-    const left = points[destination];
+    const { points, current } = readRailPosition(rail);
+    const left = points[destination(current)];
 
     if (left !== undefined && Math.abs(rail.scrollLeft - left) >= 1) {
       rail.scrollTo({ left });
@@ -192,24 +205,23 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
       return;
     }
 
-    switch (event.key) {
-      case 'ArrowLeft':
-        navigate('previous');
-        break;
-      case 'ArrowRight':
-        navigate('next');
-        break;
-      case 'Home':
-        navigate('first');
-        break;
-      case 'End':
-        navigate('last');
-        break;
-      default:
-        return;
+    const destination = keyboardDestinations.get(event.key);
+
+    if (destination) {
+      navigate(destination);
+      event.preventDefault();
     }
-    event.preventDefault();
   }
+
+  return { railRef, activeStep, stopAutoScroll, goToChapter, navigate, handleRailKeyDown, syncStep };
+}
+
+export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
+  const id = useId();
+  const titleId = `${id}-runbook-title`;
+  const railId = `${id}-runbook-rail`;
+  const { railRef, activeStep, stopAutoScroll, goToChapter, navigate, handleRailKeyDown, syncStep } =
+    useStepRail(reducedMotion);
 
   return (
     <section className="home__runbook home__container" aria-labelledby={titleId}>
@@ -233,7 +245,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
               aria-label="Предыдущий шаг"
               aria-controls={railId}
               aria-disabled={activeStep === 0}
-              onClick={() => navigate('previous')}
+              onClick={() => navigate(previousStep)}
             >
               <ChevronLeft size={22} aria-hidden="true" />
             </button>
@@ -243,7 +255,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
               aria-label="Следующий шаг"
               aria-controls={railId}
               aria-disabled={activeStep === LAST_STEP}
-              onClick={() => navigate('next')}
+              onClick={() => navigate(nextStep)}
             >
               <ChevronRight size={22} aria-hidden="true" />
             </button>
@@ -265,9 +277,7 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
               stopAutoScroll();
             }
           }}
-          onScroll={({ currentTarget }) =>
-            setActiveStep(closestStep(getSnapPoints(currentTarget), currentTarget.scrollLeft))
-          }
+          onScroll={({ currentTarget }) => syncStep(currentTarget)}
         >
           <ol className="home__runbook-list" role="list">
             {STEPS.map(({ key, title, description, art }, index) => (

@@ -4,9 +4,10 @@ import { checkedOpenAiPrepared, type OpenAiPrepared } from './openai-prepared-re
 import { checkedOpenAiUsage, estimateOpenAiCost, openAiReserve, type OpenAiUsage } from './openai-usage.js';
 import {
   checkedQuotaMonetaryPolicy,
-  integer,
-  MAX_OBSERVATION_COST_MICROS,
+  freezeQuota,
+  quotaCoversRequest,
   quotaUnavailable,
+  sameVector,
   type MonetaryLimit,
   type QuotaPolicy,
   type Vector,
@@ -17,20 +18,19 @@ import type { OpenAiAccounting, OpenAiAccountingBinding } from './openai-provide
 
 export const OPENAI_ACCOUNTING_CONTRACT = 'openai-quota-estimate-v1';
 export const OPENAI_COST_BASIS = 'server-estimated-configured-rates-not-invoice';
+const OPENAI_BILLING = 'text-tokens-only-no-additional-fees';
 export type OpenAiAccountingPolicy = Readonly<{
   enabled: true;
   revision: string;
   providerPolicyVersion: string;
   quotaPolicyVersion: string;
   monetaryLimit?: MonetaryLimit;
-  billing: 'text-tokens-only-no-additional-fees';
+  billing: typeof OPENAI_BILLING;
   costBasis: typeof OPENAI_COST_BASIS;
   version: string;
 }>;
 const approvals = new WeakMap<OpenAiAccountingPolicy, { provider: OpenAiPolicy; quota: QuotaPolicy }>();
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const sameVector = (a: Vector, b: Vector) =>
-  a.input === b.input && a.output === b.output && a.costMicros === b.costMicros;
 
 // A server composition approval, NOT an env default, user consent or permission to
 // dispatch. No budget/rate is selected here. Fees/tools/audio/prediction are excluded;
@@ -69,38 +69,19 @@ export function createOpenAiAccountingPolicy(
       !/^[A-Za-z0-9._-]{1,80}$/.test(config.revision) ||
       config.providerPolicyVersion !== provider.version ||
       config.quotaPolicyVersion !== quota.version ||
-      config.billing !== 'text-tokens-only-no-additional-fees' ||
+      config.billing !== OPENAI_BILLING ||
       config.costBasis !== OPENAI_COST_BASIS ||
       !/^[a-f0-9]{64}$/.test(quota.version)
     ) {
       return null;
     }
 
-    const { version, ...quotaSettings } = quota;
+    const requestCost = () =>
+      provider.monetaryLimit === 'uncapped'
+        ? estimateOpenAiCost(provider.inputTokens, provider.outputTokens, provider)
+        : provider.requestBudgetMicros;
 
-    if (hash(quotaSettings) !== version) {
-      return null;
-    }
-
-    for (const scope of [quota.user, quota.scan]) {
-      if (
-        integer(scope.input) === 0 ||
-        integer(scope.output) === 0 ||
-        (quota.monetaryLimit !== 'uncapped' && integer(scope.costMicros, 1_000_000) === 0)
-      ) {
-        return null;
-      }
-    }
-
-    if (
-      integer(quota.requestInput, 65_536) < provider.inputTokens ||
-      integer(quota.observationTokens, 1_048_576) < Math.max(provider.inputTokens, provider.outputTokens) ||
-      integer(quota.observationCostMicros, MAX_OBSERVATION_COST_MICROS) <
-        (provider.monetaryLimit === 'uncapped'
-          ? estimateOpenAiCost(provider.inputTokens, provider.outputTokens, provider)
-          : provider.requestBudgetMicros) ||
-      integer(quota.receiptMs, 300_000) <= provider.timeoutMs
-    ) {
+    if (!quotaCoversRequest(quota, provider, requestCost)) {
       return null;
     }
 
@@ -109,7 +90,7 @@ export function createOpenAiAccountingPolicy(
       revision: config.revision,
       providerPolicyVersion: provider.version,
       quotaPolicyVersion: quota.version,
-      billing: 'text-tokens-only-no-additional-fees' as const,
+      billing: OPENAI_BILLING,
       costBasis: OPENAI_COST_BASIS,
       ...(explicitMode ? { monetaryLimit: provider.monetaryLimit } : {}),
     };
@@ -117,20 +98,7 @@ export function createOpenAiAccountingPolicy(
       ...settings,
       version: hash({ contract: OPENAI_ACCOUNTING_CONTRACT, ...settings }),
     });
-    // Freeze our own copy: later caller mutations must never change an approval.
-    const frozenQuota =
-      quota.monetaryLimit === 'uncapped'
-        ? Object.freeze({
-            ...quota,
-            user: Object.freeze({ ...quota.user }),
-            scan: Object.freeze({ ...quota.scan }),
-          })
-        : Object.freeze({
-            ...quota,
-            user: Object.freeze({ ...quota.user }),
-            scan: Object.freeze({ ...quota.scan }),
-          });
-    approvals.set(approval, Object.freeze({ provider, quota: frozenQuota }));
+    approvals.set(approval, Object.freeze({ provider, quota: freezeQuota(quota) }));
 
     return approval;
   } catch {

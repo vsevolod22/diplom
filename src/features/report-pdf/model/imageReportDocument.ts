@@ -26,11 +26,15 @@ import {
   type ScanStatus,
   type ScanTransport,
 } from '@/shared/api/scans/scanTransport';
-import type { ReportDocument } from './reportDocument';
+import { checkedCoverage, type ReportDocument } from './reportDocument';
+
+type CheckSnapshot = ReturnType<typeof scanCheckSnapshot>;
+type CheckResult = CheckSnapshot['entries'][number]['result'];
+type Omissions = Partial<Record<ScanCheck, string>>;
 
 function imageCoverage(
-  { entries, requested }: ReturnType<typeof scanCheckSnapshot>,
-  omitted: Partial<Record<ScanCheck, string>>,
+  { entries, requested }: CheckSnapshot,
+  omitted: Omissions,
 ): ReportDocument['coverage'] {
   const coverage: ReportDocument['coverage'] = scanChecks.map((check) => {
     // This rule checks only image metadata USER; it is not a full image configuration audit.
@@ -47,17 +51,8 @@ function imageCoverage(
 
     if (item.outcome === 'checked') {
       const count = check === 'sbom' ? item.componentCount : item.findingCount;
-      const result =
-        count == null
-          ? 'Выполнено, количество неизвестно'
-          : `${check === 'sbom' ? 'Пакетов' : 'Находок в проверенной области'}: ${count}`;
-      const omission = omitted[check];
 
-      return {
-        label,
-        result: omission ? `${result}. ${omission}` : result,
-        tone: count == null || omission || (check !== 'sbom' && count > 0) ? 'warning' : 'ok',
-      };
+      return checkedCoverage(label, count, check === 'sbom' ? 'Пакетов' : undefined, omitted[check]);
     }
 
     const reason = item.reason ?? item.errorCode;
@@ -94,84 +89,69 @@ function imageCoverage(
   return coverage;
 }
 
-export async function prepareImageReport(
-  status: ScanStatus,
-  transport: ScanTransport,
-  demo: boolean,
-  signal: AbortSignal,
-): Promise<ReportDocument> {
-  if (!isSavedScan(status)) {
-    throw new Error('Scan is not saved');
-  }
-
+function reportSnapshot(status: ScanStatus) {
   const target = pinnedTarget(status);
   const snapshot = scanCheckSnapshot(status);
   for (const entry of snapshot.entries) {
     const item = entry.result;
 
+    // A conflicting failure must never appear in the PDF as a confirmed zero.
     if (item?.outcome === 'checked' && (item.reason !== undefined || item.errorCode != null)) {
       entry.result = undefined;
     }
   }
+
   const vuln = snapshot.entries.find(({ check }) => check === 'vuln')?.result;
   const secret = snapshot.entries.find(({ check }) => check === 'secret')?.result;
-  const vulnCount = vuln?.outcome === 'checked' ? (vuln.findingCount ?? null) : null;
-  const secretCount = secret?.outcome === 'checked' ? (secret.findingCount ?? null) : null;
-  const omitted: Partial<Record<ScanCheck, string>> = {};
-  const overLimit = `Строки не включены в PDF: лимит выгрузки — ${MAX_SAVED_REPORT_ROWS}.`;
 
-  if (vuln?.outcome === 'checked') {
-    if (vulnCount === null) {
-      omitted.vuln = 'Строки не включены: количество находок не подтверждено.';
-    } else if (vulnCount > MAX_SAVED_REPORT_ROWS) {
-      omitted.vuln = overLimit;
-    } else if (vulnCount > 0 && (!target || !vuln.scannerVersion || !vuln.checkedAt)) {
-      omitted.vuln = 'Строки не включены: не хватает сведений для привязки к сохранённому отчёту.';
-    }
+  return {
+    target,
+    snapshot,
+    vuln,
+    vulnRows: exportRows(vuln, target),
+    secretRows: exportRows(secret, target),
+    hasCompletedCheck: snapshot.entries.some(({ result }) => result?.outcome === 'checked'),
+  };
+}
+
+function exportRows(result: CheckResult, target: ReturnType<typeof pinnedTarget>) {
+  if (result?.outcome !== 'checked') {
+    return { count: null };
   }
 
-  if (secret?.outcome === 'checked') {
-    if (secretCount === null) {
-      omitted.secret = 'Строки не включены: количество находок не подтверждено.';
-    } else if (secretCount > MAX_SAVED_REPORT_ROWS) {
-      omitted.secret = overLimit;
-    }
+  const count = result.findingCount ?? null;
+
+  if (count === null) {
+    return { count, omission: 'Строки не включены: количество находок не подтверждено.' };
   }
 
-  const [vulnRead, secretRead] = await Promise.allSettled([
-    (vulnCount ?? 0) > 0 && !omitted.vuln ? loadSavedVulnerabilityReport(transport, status, signal) : null,
-    (secretCount ?? 0) > 0 && !omitted.secret ? loadSavedSecretFindings(transport, status, signal) : null,
-  ]);
-  signal.throwIfAborted();
-  // An access denial cancels the file; a transient read failure keeps the other
-  // fully verified findings and states the omission instead of losing everything.
-  for (const read of [vulnRead, secretRead]) {
-    if (read.status === 'rejected' && vulnerabilityReportAccessLost(read.reason)) {
-      throw read.reason;
-    }
+  if (count > MAX_SAVED_REPORT_ROWS) {
+    return { count, omission: `Строки не включены в PDF: лимит выгрузки — ${MAX_SAVED_REPORT_ROWS}.` };
   }
 
-  if (vulnRead.status === 'rejected') {
-    omitted.vuln = 'Строки не включены: не удалось прочитать сохранённые данные.';
+  if (result.check === 'vuln' && count > 0 && (!target || !result.scannerVersion || !result.checkedAt)) {
+    return { count, omission: 'Строки не включены: не хватает сведений для привязки к сохранённому отчёту.' };
   }
 
-  if (secretRead.status === 'rejected') {
-    omitted.secret = 'Строки не включены: не удалось прочитать сохранённые данные.';
-  }
+  return { count };
+}
 
-  const vulnReport = vulnRead.status === 'fulfilled' ? vulnRead.value : null;
-  const secrets = secretRead.status === 'fulfilled' ? secretRead.value : null;
-  const configuration = status.config?.config.outcome === 'checked' ? status.config.findings : [];
-  const hasCompletedCheck = snapshot.entries.some(({ result }) => result?.outcome === 'checked');
+function imagePlan(
+  report: ReturnType<typeof reportSnapshot>,
+  state: ScanStatus['state'],
+  hasConfigurationFindings: boolean,
+  omitted: Omissions,
+) {
+  const { snapshot, vuln, vulnRows, secretRows, hasCompletedCheck } = report;
   const plan: string[] = [];
 
-  if (secretCount) {
+  if (secretRows.count) {
     plan.push(
       'Сначала проверьте возможные секреты. Отзовите действующие ключи, смените пароли и удалите их из сборки.',
     );
   }
 
-  if (vulnCount) {
+  if (vulnRows.count) {
     plan.push(
       omitted.vuln
         ? 'Сверьте находки в исходном отчёте. Версия пакета сама по себе не определяет тег образа.'
@@ -179,7 +159,7 @@ export async function prepareImageReport(
     );
   }
 
-  if (configuration.length) {
+  if (hasConfigurationFindings) {
     plan.push(
       'Укажите непривилегированного пользователя в USER и проверьте права процесса и файлов после пересборки.',
     );
@@ -191,14 +171,14 @@ export async function prepareImageReport(
     plan.push('Перейдите на поддерживаемую версию базового образа: эта версия ОС вышла из поддержки.');
   }
 
-  if (vulnCount) {
+  if (vulnRows.count) {
     plan.push(verifyImageFix);
   } else if (plan.length) {
     plan.push(
       'После изменений пересоберите образ и повторите те же проверки для нового digest на той же платформе.',
     );
   } else if (!hasCompletedCheck) {
-    if (status.state === 'failed') {
+    if (state === 'failed') {
       plan.push(
         'Ни одна проверка не завершена. Проверьте адрес и доступность образа, затем повторите сканирование.',
       );
@@ -225,16 +205,65 @@ export async function prepareImageReport(
     }
   }
 
-  const digest = status.digest;
+  return plan;
+}
+
+function resolveSection<T>(read: PromiseSettledResult<T>, omission?: string) {
+  if (read.status === 'fulfilled') {
+    return { data: read.value, omission };
+  }
+
+  // An access denial cancels the file; transient failures only omit the affected section.
+  if (vulnerabilityReportAccessLost(read.reason)) {
+    throw read.reason;
+  }
+
+  return { data: null, omission: 'Строки не включены: не удалось прочитать сохранённые данные.' };
+}
+
+function identityRejected(status: ScanStatus) {
   const config = status.config?.config;
-  const rejected =
+
+  return (
     (config?.outcome === 'failed' && config.reason === 'OCI_IDENTITY_REJECTED') ||
     Object.values(status.perCheck ?? {}).some(
       (item) =>
         item?.reason === 'OCI_IDENTITY_REJECTED' ||
         (item?.failureDetail?.stage === 'inspection' &&
           ['INTEGRITY_FAILED', 'PLATFORM_UNSUPPORTED'].includes(item.failureDetail.reason)),
-    );
+    )
+  );
+}
+
+export async function prepareImageReport(
+  status: ScanStatus,
+  transport: ScanTransport,
+  demo: boolean,
+  signal: AbortSignal,
+): Promise<ReportDocument> {
+  if (!isSavedScan(status)) {
+    throw new Error('Scan is not saved');
+  }
+
+  const report = reportSnapshot(status);
+  const { target, snapshot, vuln, vulnRows, secretRows, hasCompletedCheck } = report;
+  const [vulnRead, secretRead] = await Promise.allSettled([
+    (vulnRows.count ?? 0) > 0 && !vulnRows.omission
+      ? loadSavedVulnerabilityReport(transport, status, signal)
+      : null,
+    (secretRows.count ?? 0) > 0 && !secretRows.omission
+      ? loadSavedSecretFindings(transport, status, signal)
+      : null,
+  ]);
+  signal.throwIfAborted();
+
+  const { data: vulnReport, omission: vulnOmission } = resolveSection(vulnRead, vulnRows.omission);
+  const { data: secrets, omission: secretOmission } = resolveSection(secretRead, secretRows.omission);
+  const omitted = { vuln: vulnOmission, secret: secretOmission };
+  const configuration = status.config?.config.outcome === 'checked' ? status.config.findings : [];
+  const plan = imagePlan(report, status.state, configuration.length > 0, omitted);
+  const digest = status.digest;
+  const rejected = identityRejected(status);
   const confirmed = target && hasCompletedCheck && !rejected;
   const baseImage = target?.repository ?? status.imageReference ?? 'Образ не указан';
 

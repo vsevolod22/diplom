@@ -5,6 +5,10 @@ import { reportEcosystem, type ReportEcosystem } from './publicImageProfile';
 export const REPORT_LIMITS = [5, 7, 10, 25, 50] as const;
 export const REPORT_SEVERITIES = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 export type ReportKind = 'vuln' | 'sbom' | 'secret';
+// Keep each outcome's fields when normalizing legacy numeric cursors for the browser.
+export type BrowserCursor<T> = T extends unknown
+  ? Omit<T, 'nextCursor'> & { nextCursor: string | null }
+  : never;
 export type Severity = (typeof REPORT_SEVERITIES)[number];
 export type ReportLimit = (typeof REPORT_LIMITS)[number];
 export type VulnReportQuery = {
@@ -98,6 +102,10 @@ export class ReportQueryError extends ReportViewContractError {
   }
 }
 
+function canonicalSeverities(selected: readonly Severity[]) {
+  return REPORT_SEVERITIES.filter((item) => selected.includes(item));
+}
+
 export function normalizeReportQuery<K extends ReportKind>(
   kind: K,
   query: ReportQueries[K],
@@ -113,7 +121,7 @@ export function normalizeReportQuery(kind: ReportKind, query: ReportQueries[Repo
 
   if (kind === 'vuln') {
     const selected = 'severity' in parsed ? parsed.severity : null;
-    const canonical = selected ? REPORT_SEVERITIES.filter((item) => selected.includes(item)) : null;
+    const canonical = selected ? canonicalSeverities(selected) : null;
 
     return {
       limit: parsed.limit ?? 25,
@@ -200,6 +208,39 @@ function plainRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function uppercaseAscii(value: string) {
+  return value.replace(/[a-z]/g, (char) => char.toUpperCase());
+}
+
+function assertRowMatchesFilters(item: Record<string, unknown>, filters: ReportPage['filters']) {
+  if ('severity' in filters && filters.severity && !filters.severity.includes(item.severity as Severity)) {
+    throw new ReportViewContractError();
+  }
+
+  if ('ecosystem' in filters) {
+    if (filters.ecosystem && filters.ecosystem !== item.ecosystem) {
+      throw new ReportViewContractError();
+    }
+
+    if (
+      filters.name &&
+      (typeof item.name !== 'string' || !uppercaseAscii(item.name).includes(uppercaseAscii(filters.name)))
+    ) {
+      throw new ReportViewContractError();
+    }
+  }
+
+  if ('ruleId' in filters) {
+    if (filters.ruleId && filters.ruleId !== item.ruleId) {
+      throw new ReportViewContractError();
+    }
+
+    if (filters.linePresence && (filters.linePresence === 'known') !== (item.line !== null)) {
+      throw new ReportViewContractError();
+    }
+  }
+}
+
 /** Reuse the closed legacy row/receipt schemas with a numeric cursor bridge; never strip v2 evidence. */
 export function parseReportView<K extends ReportKind, T>(
   value: unknown,
@@ -232,8 +273,7 @@ export function parseReportView<K extends ReportKind, T>(
 
     if (
       selectedSeverity &&
-      JSON.stringify(selectedSeverity) !==
-        JSON.stringify(REPORT_SEVERITIES.filter((item) => selectedSeverity.includes(item)))
+      JSON.stringify(selectedSeverity) !== JSON.stringify(canonicalSeverities(selectedSeverity))
     ) {
       throw new ReportViewContractError();
     }
@@ -303,35 +343,7 @@ export function parseReportView<K extends ReportKind, T>(
     const parsed = parseLegacy({ ...payload, nextCursor: nextCursor === null ? null : end });
     // Validate the returned subset, not an invented global filter over the loaded page.
     for (const row of rows) {
-      const item = plainRecord(row);
-
-      if (
-        'severity' in page.filters &&
-        page.filters.severity &&
-        !page.filters.severity.includes(item.severity as Severity)
-      ) {
-        throw new ReportViewContractError();
-      }
-
-      if (
-        'ecosystem' in page.filters &&
-        ((page.filters.ecosystem && page.filters.ecosystem !== item.ecosystem) ||
-          (page.filters.name &&
-            (typeof item.name !== 'string' ||
-              !item.name
-                .replace(/[a-z]/g, (char) => char.toUpperCase())
-                .includes(page.filters.name.replace(/[a-z]/g, (char) => char.toUpperCase())))))
-      ) {
-        throw new ReportViewContractError();
-      }
-
-      if (
-        'ruleId' in page.filters &&
-        ((page.filters.ruleId && page.filters.ruleId !== item.ruleId) ||
-          (page.filters.linePresence && (page.filters.linePresence === 'known') !== (item.line !== null)))
-      ) {
-        throw new ReportViewContractError();
-      }
+      assertRowMatchesFilters(plainRecord(row), page.filters);
     }
 
     return { ...parsed, nextCursor, page };

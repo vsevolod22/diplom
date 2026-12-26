@@ -15,6 +15,7 @@ import {
   fingerprint,
 } from './native-h7v3-paid-sol.mjs';
 import {
+  LLM_SERVICE_FILES,
   REVIEW_FILES,
   initialHistory,
   completionPreserved,
@@ -34,8 +35,7 @@ export const SOURCE_FILES = [
     ...REVIEW_FILES,
     'tests-e2e/batch27-native-acceptance.mjs',
     'tests-e2e/batch27-native-acceptance.test.mjs',
-    'server/api/src/llm/llm.controller.ts',
-    'server/api/src/llm/llm.service.ts',
+    ...LLM_SERVICE_FILES,
   ]),
 ].sort();
 export async function sourceFingerprint() {

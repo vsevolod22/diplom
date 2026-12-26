@@ -2,7 +2,12 @@ import { HttpException } from '@nestjs/common';
 import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 import { hashValue, HISTORY, validateChatReply } from './history-contract.js';
 import { prepareSummary, prepareHistory, type PreparedRequest } from './prepared-request.js';
-import { OpenRouterProvider, configError, type LlmProvider } from './openrouter-provider.js';
+import {
+  OpenRouterProvider,
+  configError,
+  type LlmProvider,
+  type UsageReceipt,
+} from './openrouter-provider.js';
 import { disclosure, publicFreePolicy, type LlmPolicy } from './policy.js';
 import { validateReply } from './response.js';
 import { quotaPolicyFromEnvironment, quotaUnavailable, type QuotaPolicy } from './quota-policy.js';
@@ -14,7 +19,11 @@ import {
   OPENAI_COST_BASIS,
 } from './openai-accounting.js';
 import { prepareOpenAiSummary, prepareOpenAiChat, type OpenAiPrepared } from './openai-prepared-request.js';
-import { OpenAiProvider, type OpenAiGuardedTransport } from './openai-provider.js';
+import {
+  OpenAiProvider,
+  type OpenAiAccountingBinding,
+  type OpenAiGuardedTransport,
+} from './openai-provider.js';
 import { readOpenAiEnvironment, type OpenAiServerConfiguration } from './openai-environment.js';
 import {
   readOpenAiKeyEnvironment,
@@ -26,6 +35,8 @@ import { makeOpenAiTransport } from './openai-transport.js';
 import { OPENAI_PROMPTS } from './openai-prompts.js';
 import {
   openAiDisclosure,
+  moduleApiDisclosure,
+  MODULEAPI_ESTIMATE_SOURCE,
   OPENAI_ESTIMATE_SOURCE,
   OPENROUTER_RECEIPT_SOURCE,
   type ChatReceipt,
@@ -34,6 +45,7 @@ import type {
   PreparedOperation,
   ProviderRuntimeSnapshot,
   RuntimeAttempt,
+  RuntimeSendFence,
 } from './provider-runtime-contract.js';
 import {
   createModuleApiAccountingPolicy,
@@ -47,7 +59,11 @@ import {
   prepareModuleApiChat,
   type ModuleApiPrepared,
 } from './moduleapi-prepared-request.js';
-import { ModuleApiProvider, type ModuleApiGuardedTransport } from './moduleapi-provider.js';
+import {
+  ModuleApiProvider,
+  type ModuleApiAccountingBinding,
+  type ModuleApiGuardedTransport,
+} from './moduleapi-provider.js';
 import { readModuleApiEnvironment, type ModuleApiServerConfiguration } from './moduleapi-environment.js';
 import {
   readModuleApiKeyEnvironment,
@@ -56,7 +72,6 @@ import {
 } from './moduleapi-key-environment.js';
 import { MODULEAPI_PROMPTS, type ModuleApiPolicy } from './moduleapi-policy.js';
 import { makeModuleApiTransport } from './moduleapi-transport.js';
-import { moduleApiDisclosure, MODULEAPI_ESTIMATE_SOURCE } from './provider-browser-contract.js';
 
 export const PROVIDER_RUNTIME_OPTIONS = Symbol('PROVIDER_RUNTIME_OPTIONS');
 // Trusted DI seams only. Neither transport nor credential/config callbacks come from HTTP.
@@ -86,6 +101,66 @@ export function resolveProviderRuntime(runtime: LegacyProviderRuntime): Provider
 
   return policy ? openRouterRuntime(policy, () => runtime.provider()) : null;
 }
+
+function runtimeFields(policy: LlmPolicy | OpenAiPolicy | ModuleApiPolicy, version: string) {
+  return {
+    chatVersion: hashValue([version, HISTORY.version, 'question-history-decisions-retained-no-output-cache']),
+    providerPolicyVersion: policy.version,
+    timeoutMs: policy.timeoutMs,
+    requestBytes: policy.requestBytes,
+    responseBytes: policy.responseBytes,
+    findings: policy.findings,
+    outputTokens: policy.outputTokens,
+  };
+}
+
+function openRouterReceipt(accepted: boolean, usage: Parameters<UsageReceipt['observe']>[0]): ChatReceipt {
+  if (!accepted || usage.input === undefined || usage.output === undefined || usage.costMicros !== 0) {
+    throw quotaUnavailable();
+  }
+
+  return Object.freeze({
+    input: usage.input,
+    output: usage.output,
+    costMicros: 0,
+    source: OPENROUTER_RECEIPT_SOURCE,
+  });
+}
+
+function sendOpenRouter(
+  adapter: LlmProvider,
+  prepared: PreparedRequest,
+  policy: LlmPolicy,
+  chat: boolean,
+  signal: AbortSignal,
+  accounting: UsageReceipt,
+  guard: RuntimeSendFence,
+) {
+  if (chat || adapter instanceof OpenRouterProvider) {
+    if (!(adapter instanceof OpenRouterProvider)) {
+      throw configError();
+    }
+
+    return adapter.generateGuarded(prepared, policy, signal, accounting, guard);
+  }
+
+  // Only trusted injected summary fixtures use the synchronous legacy seam.
+  if (!adapter.summarizePrepared) {
+    throw configError();
+  }
+
+  let pending: Promise<unknown> | undefined;
+  guard(() => {
+    pending = adapter.summarizePrepared!(prepared, policy, signal, accounting);
+  });
+
+  if (!pending) {
+    throw quotaUnavailable();
+  }
+
+  return pending;
+}
+
 export function openRouterRuntime(policy: LlmPolicy, provider: () => LlmProvider): ProviderRuntimeSnapshot {
   function operation<T>(
     prepared: PreparedRequest,
@@ -93,21 +168,18 @@ export function openRouterRuntime(policy: LlmPolicy, provider: () => LlmProvider
     chat: boolean,
   ): PreparedOperation<T> {
     let admittedAdapter: LlmProvider | undefined;
+    const checkAdapter = () => {
+      admittedAdapter = provider();
+
+      if (!(admittedAdapter instanceof OpenRouterProvider)) {
+        throw configError();
+      }
+    };
 
     return Object.freeze({
       hash: prepared.hash,
       reserve: prepared.reserve,
-      ...(chat
-        ? {
-            checkAdapter: () => {
-              admittedAdapter = provider();
-
-              if (!(admittedAdapter instanceof OpenRouterProvider)) {
-                throw configError();
-              }
-            },
-          }
-        : {}),
+      ...(chat ? { checkAdapter } : {}),
       snapshot: (ledger: QuotaLedger, binding: QuotaBindings) =>
         ledger.snapshot(binding.subject, binding.scanId, prepared.reserve),
       reserveAttempt: (ledger: QuotaLedger, binding: QuotaBindings): RuntimeAttempt<T> => {
@@ -121,67 +193,23 @@ export function openRouterRuntime(policy: LlmPolicy, provider: () => LlmProvider
           async generate(signal, fence, observed, dispatched) {
             const adapter = admittedAdapter ?? provider();
             let receipt: ChatReceipt | undefined;
-            const accounting = {
+            const accounting: UsageReceipt = {
               policy: ledger.policy,
-              observe: (usage: Parameters<QuotaLedger['observe']>[1]) => {
-                if (
-                  !ledger.observe(id, usage) ||
-                  usage.input === undefined ||
-                  usage.output === undefined ||
-                  usage.costMicros !== 0
-                ) {
-                  throw quotaUnavailable();
-                }
-
-                receipt = Object.freeze({
-                  input: usage.input,
-                  output: usage.output,
-                  costMicros: 0,
-                  source: OPENROUTER_RECEIPT_SOURCE,
-                });
+              observe: (usage) => {
+                receipt = openRouterReceipt(ledger.observe(id, usage), usage);
                 observed(receipt);
               },
             };
-            let raw: unknown;
-
-            if (chat || adapter instanceof OpenRouterProvider) {
-              if (!(adapter instanceof OpenRouterProvider)) {
-                throw configError();
-              }
-
-              raw = await adapter.generateGuarded(prepared, policy, signal, accounting, (send) =>
-                fence(() => {
-                  if (!ledger.dispatch(id)) {
-                    throw quotaUnavailable();
-                  }
-
-                  dispatched?.();
-                  send();
-                }),
-              );
-            } else {
-              // Trusted injected summary fixtures retain the legacy synchronous
-              // seam. Production OpenRouter uses the actual guarded transport above.
-              if (!adapter.summarizePrepared) {
-                throw configError();
-              }
-
-              let pending: Promise<unknown> | undefined;
+            const raw = await sendOpenRouter(adapter, prepared, policy, chat, signal, accounting, (send) =>
               fence(() => {
                 if (!ledger.dispatch(id)) {
                   throw quotaUnavailable();
                 }
 
                 dispatched?.();
-                pending = adapter.summarizePrepared!(prepared, policy, signal, accounting);
-              });
-
-              if (!pending) {
-                throw quotaUnavailable();
-              }
-
-              raw = await pending;
-            }
+                send();
+              }),
+            );
 
             if (!receipt) {
               throw quotaUnavailable();
@@ -197,17 +225,7 @@ export function openRouterRuntime(policy: LlmPolicy, provider: () => LlmProvider
   return Object.freeze({
     provider: 'OpenRouter',
     version: policy.version,
-    chatVersion: hashValue([
-      policy.version,
-      HISTORY.version,
-      'question-history-decisions-retained-no-output-cache',
-    ]),
-    providerPolicyVersion: policy.version,
-    timeoutMs: policy.timeoutMs,
-    requestBytes: policy.requestBytes,
-    responseBytes: policy.responseBytes,
-    findings: policy.findings,
-    outputTokens: policy.outputTokens,
+    ...runtimeFields(policy, policy.version),
     chatEnabled: policy.freeOnly,
     durableSummary: publicFreePolicy(policy),
     summaryPolicy: policy,
@@ -241,6 +259,178 @@ export class PaidProviderAdmission {
   }
 }
 
+type PaidConfiguration = OpenAiServerConfiguration | ModuleApiServerConfiguration;
+type PaidPolicy = OpenAiPolicy | ModuleApiPolicy;
+type PaidResult = Awaited<ReturnType<OpenAiProvider['generate'] | ModuleApiProvider['generate']>>;
+type PaidUsage = PaidResult['usage'];
+type PaidBinding = OpenAiAccountingBinding | ModuleApiAccountingBinding;
+
+function paidRuntimeFields<P extends PaidPolicy, Name extends P['provider']>(
+  provider: Name,
+  policy: P,
+  version: string,
+) {
+  return {
+    provider,
+    version,
+    ...runtimeFields(policy, version),
+    chatEnabled: true,
+    durableSummary: true,
+    summaryPolicy: Object.freeze({
+      provider,
+      version,
+      policy,
+      findings: policy.findings,
+      requestBytes: policy.requestBytes,
+      responseBytes: policy.responseBytes,
+    }),
+  };
+}
+
+function accountingSettings(
+  config: PaidConfiguration,
+  policy: PaidPolicy,
+  quota: QuotaPolicy,
+  billing: string,
+  costBasis: PaidUsage['source'],
+) {
+  if (
+    !config.accountingRevision ||
+    config.spending.userBudgetMicros !== quota.user.costMicros ||
+    config.spending.scanBudgetMicros !== quota.scan.costMicros
+  ) {
+    return null;
+  }
+
+  return {
+    enabled: true,
+    revision: config.accountingRevision,
+    providerPolicyVersion: policy.version,
+    quotaPolicyVersion: quota.version,
+    billing,
+    costBasis,
+    ...(policy.monetaryLimit === undefined ? {} : { monetaryLimit: policy.monetaryLimit }),
+  };
+}
+
+function selectSummary(result: PaidResult) {
+  if (result.operation !== 'summary') {
+    throw configError();
+  }
+
+  return result.value;
+}
+
+function selectChat(result: PaidResult) {
+  if (result.operation !== 'chat') {
+    throw configError();
+  }
+
+  return result.value;
+}
+
+function paidReceipt(usage: PaidUsage, source: PaidUsage['source']): ChatReceipt | undefined {
+  if (
+    !usage.normal ||
+    usage.input === undefined ||
+    usage.output === undefined ||
+    usage.costMicros === undefined
+  ) {
+    return undefined;
+  }
+
+  return Object.freeze({ input: usage.input, output: usage.output, costMicros: usage.costMicros, source });
+}
+
+// Keep the adapter's usage type paired with its own accounting implementation.
+type PaidReservation<U extends PaidUsage> = {
+  accounting: {
+    assertReserved(binding: PaidBinding): boolean;
+    observe(binding: PaidBinding, usage: U): boolean;
+  };
+  dispatchGuarded(binding: PaidBinding, beforeSend: () => void, send: () => void): boolean;
+  release(): boolean;
+};
+type PaidAdapter<U extends PaidUsage> = {
+  generate(
+    request: OpenAiPrepared | ModuleApiPrepared,
+    signal: AbortSignal,
+    accounting: PaidReservation<U>['accounting'],
+    guard: (binding: PaidBinding, send: () => undefined) => void,
+  ): Promise<PaidResult>;
+};
+
+function paidAttempt<T, U extends PaidUsage>(
+  id: string,
+  bound: PaidReservation<U>,
+  prepared: OpenAiPrepared | ModuleApiPrepared,
+  provider: () => PaidAdapter<U>,
+  acquire: () => () => void,
+  source: U['source'],
+  select: (result: PaidResult) => T,
+): RuntimeAttempt<T> {
+  return Object.freeze({
+    id,
+    release: () => {
+      bound.release();
+    },
+    async generate(signal, fence, observed, dispatched) {
+      let release: (() => void) | undefined;
+      try {
+        let adapter: PaidAdapter<U> | undefined;
+        // Check authority and shared capacity before opening the lazy credential.
+        // Transport repeats the full dispatch fence immediately before send.
+        fence(() => {
+          if (signal.aborted) {
+            throw configError();
+          }
+
+          release = acquire();
+          adapter = provider();
+        });
+
+        if (!adapter) {
+          throw configError();
+        }
+
+        let received = false;
+        const result = await adapter.generate(
+          prepared,
+          signal,
+          {
+            assertReserved: bound.accounting.assertReserved,
+            observe(binding, usage) {
+              const accepted = bound.accounting.observe(binding, usage);
+              const receipt = accepted && paidReceipt(usage, source);
+
+              if (receipt) {
+                received = true;
+                observed(receipt);
+              }
+
+              return accepted;
+            },
+          },
+          (binding, send) =>
+            fence(() => {
+              if (!bound.dispatchGuarded(binding, () => dispatched?.(), send)) {
+                throw quotaUnavailable();
+              }
+            }),
+        );
+
+        if (!received) {
+          throw quotaUnavailable();
+        }
+
+        return select(result);
+      } finally {
+        release?.();
+      }
+    },
+  });
+}
+
 // Approval and prepared requests keep this SAME branded policy object. Versions
 // compare current authority; they never replace the factory's object provenance.
 export function createOpenAiRuntime(
@@ -252,40 +442,26 @@ export function createOpenAiRuntime(
   const admission = new PaidProviderAdmission();
   const acquire = admit ?? (() => admission.acquire(config.maxConcurrent));
   const policy = config.policy;
-
-  if (
-    !config.accountingRevision ||
-    config.spending.userBudgetMicros !== quota.user.costMicros ||
-    config.spending.scanBudgetMicros !== quota.scan.costMicros
-  ) {
-    return null;
-  }
-
-  const approval = createOpenAiAccountingPolicy(
-    {
-      enabled: true,
-      revision: config.accountingRevision,
-      providerPolicyVersion: policy.version,
-      quotaPolicyVersion: quota.version,
-      billing: 'text-tokens-only-no-additional-fees',
-      costBasis: OPENAI_COST_BASIS,
-      ...(policy.monetaryLimit === undefined ? {} : { monetaryLimit: policy.monetaryLimit }),
-    },
+  const settings = accountingSettings(
+    config,
     policy,
     quota,
+    'text-tokens-only-no-additional-fees',
+    OPENAI_COST_BASIS,
   );
+  const approval = settings && createOpenAiAccountingPolicy(settings, policy, quota);
 
   if (!approval) {
     return null;
   }
 
   const version = hashValue(['openai-runtime-v1', policy.version, quota.version, approval.version]);
-  function operation<T>(
+  const operation = <T>(
     prepared: OpenAiPrepared,
-    select: (result: Awaited<ReturnType<OpenAiProvider['generate']>>) => T,
-  ): PreparedOperation<T> {
+    select: (result: PaidResult) => T,
+  ): PreparedOperation<T> => {
     const contextFor = (binding: QuotaBindings) =>
-      createOpenAiQuotaContext(binding, prepared, policy, approval!);
+      createOpenAiQuotaContext(binding, prepared, policy, approval);
 
     return Object.freeze({
       hash: prepared.hash,
@@ -296,118 +472,17 @@ export function createOpenAiRuntime(
           id = ledger.reserveOpenAi(context),
           bound = bindOpenAiAccounting(ledger, id, context);
 
-        return Object.freeze({
-          id,
-          release: () => {
-            bound.release();
-          },
-          async generate(signal, fence, observed, dispatched) {
-            let release: (() => void) | undefined;
-            try {
-              let adapter: OpenAiProvider | undefined;
-              // Recheck authority and shared capacity before opening the lazy credential.
-              // The transport still repeats the full dispatch fence immediately before send.
-              fence(() => {
-                if (signal.aborted) {
-                  throw configError();
-                }
-
-                release = acquire();
-                adapter = provider();
-              });
-
-              if (!adapter) {
-                throw configError();
-              }
-
-              let receipt: ChatReceipt | undefined;
-              const result = await adapter.generate(
-                prepared,
-                signal,
-                {
-                  assertReserved: bound.accounting.assertReserved,
-                  observe(binding, usage) {
-                    const accepted = bound.accounting.observe(binding, usage);
-
-                    if (
-                      accepted &&
-                      usage.normal &&
-                      usage.input !== undefined &&
-                      usage.output !== undefined &&
-                      usage.costMicros !== undefined
-                    ) {
-                      receipt = Object.freeze({
-                        input: usage.input,
-                        output: usage.output,
-                        costMicros: usage.costMicros,
-                        source: OPENAI_ESTIMATE_SOURCE,
-                      });
-                      observed(receipt);
-                    }
-
-                    return accepted;
-                  },
-                },
-                (binding, send) =>
-                  fence(() => {
-                    if (!bound.dispatchGuarded(binding, () => dispatched?.(), send)) {
-                      throw quotaUnavailable();
-                    }
-                  }),
-              );
-
-              if (!receipt) {
-                throw quotaUnavailable();
-              }
-
-              return select(result);
-            } finally {
-              release?.();
-            }
-          },
-        });
+        return paidAttempt(id, bound, prepared, provider, acquire, OPENAI_ESTIMATE_SOURCE, select);
       },
     });
-  }
+  };
 
   return Object.freeze({
-    provider: 'OpenAI',
-    version,
-    chatVersion: hashValue([version, HISTORY.version, 'question-history-decisions-retained-no-output-cache']),
-    providerPolicyVersion: policy.version,
-    timeoutMs: policy.timeoutMs,
-    requestBytes: policy.requestBytes,
-    responseBytes: policy.responseBytes,
-    findings: policy.findings,
-    outputTokens: policy.outputTokens,
-    chatEnabled: true,
-    durableSummary: true,
-    summaryPolicy: Object.freeze({
-      provider: 'OpenAI',
-      version,
-      policy,
-      findings: policy.findings,
-      requestBytes: policy.requestBytes,
-      responseBytes: policy.responseBytes,
-    }),
+    ...paidRuntimeFields('OpenAI', policy, version),
     disclosure: (report) =>
       openAiDisclosure(policy, quota, !!report.profile, report.scope === GITHUB_SCAN_SCOPE),
-    prepareSummary: (report) =>
-      operation(prepareOpenAiSummary(report, policy), (result) => {
-        if (result.operation !== 'summary') {
-          throw configError();
-        }
-
-        return result.value;
-      }),
-    prepareChat: (context) =>
-      operation(prepareOpenAiChat(context, policy), (result) => {
-        if (result.operation !== 'chat') {
-          throw configError();
-        }
-
-        return result.value;
-      }),
+    prepareSummary: (report) => operation(prepareOpenAiSummary(report, policy), selectSummary),
+    prepareChat: (context) => operation(prepareOpenAiChat(context, policy), selectChat),
   });
 }
 
@@ -416,11 +491,11 @@ export function selectedProvider(
 ): 'openrouter' | 'openai' | 'moduleapi' | null {
   const value = environment.LLM_PROVIDER;
 
-  return value === undefined || value === 'openrouter'
-    ? 'openrouter'
-    : value === 'openai' || value === 'moduleapi'
-      ? value
-      : null;
+  if (value === undefined || value === 'openrouter') {
+    return 'openrouter';
+  }
+
+  return value === 'openai' || value === 'moduleapi' ? value : null;
 }
 
 export function createModuleApiRuntime(
@@ -432,41 +507,27 @@ export function createModuleApiRuntime(
   const admission = new PaidProviderAdmission();
   const acquire = admit ?? (() => admission.acquire(config.maxConcurrent));
   const policy = config.policy;
-
-  if (
-    !config.accountingRevision ||
-    config.spending.userBudgetMicros !== quota.user.costMicros ||
-    config.spending.scanBudgetMicros !== quota.scan.costMicros
-  ) {
-    return null;
-  }
-
-  const approval = createModuleApiAccountingPolicy(
-    {
-      enabled: true,
-      revision: config.accountingRevision,
-      providerPolicyVersion: policy.version,
-      quotaPolicyVersion: quota.version,
-      billing: 'estimate-only-effective-tariff-not-verified',
-      costBasis: MODULEAPI_COST_BASIS,
-      ...(policy.monetaryLimit === undefined ? {} : { monetaryLimit: policy.monetaryLimit }),
-    },
+  const settings = accountingSettings(
+    config,
     policy,
     quota,
+    'estimate-only-effective-tariff-not-verified',
+    MODULEAPI_COST_BASIS,
   );
+  const approval = settings && createModuleApiAccountingPolicy(settings, policy, quota);
 
   if (!approval) {
     return null;
   }
 
   const version = hashValue(['moduleapi-runtime-v1', policy.version, quota.version, approval.version]);
-  function operation<T>(
+  const operation = <T>(
     prepared: ModuleApiPrepared,
-    select: (result: Awaited<ReturnType<ModuleApiProvider['generate']>>) => T,
+    select: (result: PaidResult) => T,
     sourceSummary = false,
-  ): PreparedOperation<T> {
+  ): PreparedOperation<T> => {
     const contextFor = (binding: QuotaBindings) =>
-      createModuleApiQuotaContext(binding, prepared, policy, approval!);
+      createModuleApiQuotaContext(binding, prepared, policy, approval);
 
     return Object.freeze({
       hash: prepared.hash,
@@ -484,128 +545,20 @@ export function createModuleApiRuntime(
           id = ledger.reserveModuleApi(context, { singleSend: sourceSummary });
         const bound = bindModuleApiAccounting(ledger, id, context);
 
-        return Object.freeze({
-          id,
-          release: () => {
-            bound.release();
-          },
-          async generate(signal, fence, observed, dispatched) {
-            let release: (() => void) | undefined;
-            try {
-              let adapter: ModuleApiProvider | undefined;
-              fence(() => {
-                if (signal.aborted) {
-                  throw configError();
-                }
-
-                release = acquire();
-                adapter = provider();
-              });
-
-              if (!adapter) {
-                throw configError();
-              }
-
-              let receipt: ChatReceipt | undefined;
-              const result = await adapter.generate(
-                prepared,
-                signal,
-                {
-                  assertReserved: bound.accounting.assertReserved,
-                  observe(binding, usage) {
-                    const accepted = bound.accounting.observe(binding, usage);
-
-                    if (
-                      accepted &&
-                      usage.normal &&
-                      usage.input !== undefined &&
-                      usage.output !== undefined &&
-                      usage.costMicros !== undefined
-                    ) {
-                      receipt = Object.freeze({
-                        input: usage.input,
-                        output: usage.output,
-                        costMicros: usage.costMicros,
-                        source: MODULEAPI_ESTIMATE_SOURCE,
-                      });
-                      observed(receipt);
-                    }
-
-                    return accepted;
-                  },
-                },
-                (binding, send) =>
-                  fence(() => {
-                    if (!bound.dispatchGuarded(binding, () => dispatched?.(), send)) {
-                      throw quotaUnavailable();
-                    }
-                  }),
-              );
-
-              if (!receipt) {
-                throw quotaUnavailable();
-              }
-
-              return select(result);
-            } finally {
-              release?.();
-            }
-          },
-        });
+        return paidAttempt(id, bound, prepared, provider, acquire, MODULEAPI_ESTIMATE_SOURCE, select);
       },
     });
-  }
+  };
 
   return Object.freeze({
-    provider: 'ModuleAPI',
-    version,
-    chatVersion: hashValue([version, HISTORY.version, 'question-history-decisions-retained-no-output-cache']),
-    providerPolicyVersion: policy.version,
-    timeoutMs: policy.timeoutMs,
-    requestBytes: policy.requestBytes,
-    responseBytes: policy.responseBytes,
-    findings: policy.findings,
-    outputTokens: policy.outputTokens,
-    chatEnabled: true,
-    durableSummary: true,
-    summaryPolicy: Object.freeze({
-      provider: 'ModuleAPI',
-      version,
-      policy,
-      findings: policy.findings,
-      requestBytes: policy.requestBytes,
-      responseBytes: policy.responseBytes,
-    }),
+    ...paidRuntimeFields('ModuleAPI', policy, version),
     disclosure: (report) =>
       moduleApiDisclosure(policy, quota, !!report.profile, report.scope === GITHUB_SCAN_SCOPE),
     prepareSummary: (report) =>
-      operation(
-        prepareModuleApiSummary(report, policy),
-        (result) => {
-          if (result.operation !== 'summary') {
-            throw configError();
-          }
-
-          return result.value;
-        },
-        report.scope === GITHUB_SCAN_SCOPE,
-      ),
+      operation(prepareModuleApiSummary(report, policy), selectSummary, report.scope === GITHUB_SCAN_SCOPE),
     prepareSummaryCorrection: (report) =>
-      operation(prepareModuleApiSummaryCorrection(report, policy), (result) => {
-        if (result.operation !== 'summary') {
-          throw configError();
-        }
-
-        return result.value;
-      }),
-    prepareChat: (context) =>
-      operation(prepareModuleApiChat(context, policy), (result) => {
-        if (result.operation !== 'chat') {
-          throw configError();
-        }
-
-        return result.value;
-      }),
+      operation(prepareModuleApiSummaryCorrection(report, policy), selectSummary),
+    prepareChat: (context) => operation(prepareModuleApiChat(context, policy), selectChat),
   });
 }
 

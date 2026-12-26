@@ -1,22 +1,19 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useId } from 'react';
 import { useLocation } from 'react-router-dom';
 import { pairSearch } from '@/features/scans/comparison/navigation';
-import { isSavedScan } from '@/features/saved-report/target';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
-import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
-import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { TimelineBuilds, TimelineFilters } from './timeline/ScanTimelineSections/ScanTimelineSections';
 import { ScanPackageHistory } from '@/features/scan-history/package-history';
-import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
-import { useHistoryVisitState, useScanListPages } from '@/features/scan-history';
+import { useScanListPages } from '@/features/scan-history';
+import { useTimeline } from './timeline/useTimeline';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
@@ -64,52 +61,21 @@ function TimelineSession({
 }) {
   const filterId = useId();
   const list = useScanListPages(transport, scope, demo, false);
-  const [selection, setSelection] = useHistoryVisitState(scope, 'timeline-selection', {
-    repository: '',
-    platform: '',
-  });
 
-  const denied = list.error instanceof ScanAccessError;
-  const canRead = transport.capabilities.list && !denied;
-  const snapshot = canRead ? list.snapshot : null;
-  const hasOlder = Boolean(snapshot?.nextCursor);
-  const loading = canRead && (list.pending || (!snapshot && !list.error));
-  const canPage = hasOlder && !list.firstPageFailed && !(list.error instanceof ScanListIdentityError);
-  const reload = useRef<HTMLButtonElement>(null);
-  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
-  const continuationRef = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, () => reload.current),
-    [trackRemoval],
-  );
-  useLayoutEffect(() => {
-    restoreFocus(canRead);
-  });
-  const scans = snapshot?.scans;
-  const { repositories, unverified } = useMemo(() => groupTimeline(scans ?? [], demo), [scans, demo]);
-  const repository = repositories.has(selection.repository)
-    ? selection.repository
-    : (repositories.keys().next().value ?? '');
-  const platforms = repositories.get(repository);
-  const platform = platforms?.has(selection.platform)
-    ? selection.platform
-    : (platforms?.keys().next().value ?? '');
-
-  // Pin the initial default as soon as it is known, so a newer check does not change it.
-  if (repository && platform && (repository !== selection.repository || platform !== selection.platform)) {
-    setSelection({ repository, platform });
-  }
-
-  const checks = platforms?.get(platform);
-  const { entries, builds } = useMemo(() => timelineEntries(checks ?? [], demo), [checks, demo]);
+  const {
+    filters,
+    track,
+    pagination,
+    hasOlder,
+    activeCount,
+    unverified,
+    errorMessage,
+    status,
+    empty,
+    showCreate,
+  } = useTimeline(list, transport, scope, demo);
   const { compare: comparePath, create: createPath, list: historyPath } = scanWorkspacePaths(demo);
-  const activeCount = scans?.filter((scan) => !isSavedScan(scan)).length ?? 0;
-  useErrorToast(
-    list.error instanceof ScanAccessError && list.error.status === 403
-      ? 'Нет доступа к истории'
-      : list.error
-        ? 'Не удалось загрузить историю'
-        : null,
-  );
+  useErrorToast(errorMessage);
 
   const Heading = embedded ? 'h2' : 'h1';
 
@@ -128,33 +94,16 @@ function TimelineSession({
       ) : null}
       {activeCount > 0 ? <p>Проверок образов в работе: {activeCount}.</p> : null}
       {!transport.capabilities.list ? <p>История недоступна</p> : null}
-      {canRead ? (
-        <InlineStatus className="scan-timeline__status">
-          {loading
-            ? 'Загружаем историю…'
-            : canPage
-              ? `Показано проверок образов: ${snapshot?.scans.length ?? 0}. Доступна следующая страница.`
-              : ''}
-        </InlineStatus>
-      ) : null}
+      {status !== null ? <InlineStatus className="scan-timeline__status">{status}</InlineStatus> : null}
       {unverified > 0 ? (
         <p className="scan-timeline__status">Проверки без подтверждённой сборки: {unverified}</p>
       ) : null}
-      {entries.length ? (
+      {track.entries.length ? (
         <>
-          <TimelineFilters
-            filterId={filterId}
-            repository={repository}
-            platform={platform}
-            repositoryNames={Array.from(repositories.keys())}
-            platformNames={Array.from(platforms?.keys() ?? [])}
-            onSelect={setSelection}
-          />
+          <TimelineFilters filterId={filterId} {...filters} />
           <ScanPackageHistory
-            entries={entries}
-            builds={builds}
-            repository={repository}
-            platform={platform}
+            {...track}
+            platform={filters.platform}
             hasOlder={hasOlder}
             unverified={unverified}
             transport={transport}
@@ -162,43 +111,34 @@ function TimelineSession({
             demo={demo}
           />
           <TimelineBuilds
-            entries={entries}
-            builds={builds}
-            repository={repository}
+            {...track}
             demo={demo}
             compareHref={(a, b) => `${comparePath}?${pairSearch({ a, b })}`}
           />
         </>
-      ) : snapshot && !loading && (hasOlder || !list.error) ? (
+      ) : null}
+      {empty ? (
         <div>
-          <p>
-            {hasOlder
-              ? 'На загруженных страницах нет завершившихся проверок образов с подтверждённой сборкой.'
-              : unverified || activeCount
-                ? 'Пока нет завершившихся проверок образов с подтверждённой сборкой.'
-                : 'Пока нет проверок образов.'}
-          </p>
-          {!demo && !scans?.length ? (
-            <WorkbenchLink to={createPath}>Запустить проверку образа</WorkbenchLink>
-          ) : null}
+          <p>{empty}</p>
+          {showCreate ? <WorkbenchLink to={createPath}>Запустить проверку образа</WorkbenchLink> : null}
         </div>
       ) : null}
-      {canRead && (!demo || list.error || hasOlder) ? (
+      {pagination ? (
         <div className="scan-timeline__actions">
-          {canPage ? (
+          {pagination.canPage ? (
             <GuardedButton
-              ref={continuationRef}
+              ref={pagination.paginationActionRef}
               variant="secondary"
-              aria-disabled={loading || undefined}
+              aria-disabled={pagination.loading || undefined}
               onClick={list.next}
             >
               Показать ещё
             </GuardedButton>
           ) : null}
           <GuardedButton
-            ref={reload}
+            ref={pagination.reload}
             variant="secondary"
-            aria-disabled={loading || undefined}
+            aria-disabled={pagination.loading || undefined}
             onClick={list.reload}
           >
             Обновить историю

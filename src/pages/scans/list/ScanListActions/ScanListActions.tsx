@@ -1,9 +1,9 @@
 import type { Ref } from 'react';
 import type { useScanListPages } from '@/features/scan-history';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import { ScanListIdentityError } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { canLoadHistoryPage } from '../historyPageState';
 
 const historyActionClassName = 'aria-disabled:cursor-wait aria-disabled:opacity-75';
 
@@ -40,7 +40,7 @@ export function ScanListPagination({
   return (
     <div className="workbench-v2__pagination">
       <div className="workbench-v2__pagination-actions">
-        {hasNextPage && !list.firstPageFailed && !(list.error instanceof ScanListIdentityError) ? (
+        {canLoadHistoryPage(list, hasNextPage) ? (
           <GuardedButton
             ref={actionRef}
             className={historyActionClassName}

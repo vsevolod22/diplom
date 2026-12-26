@@ -40,10 +40,12 @@ export const translationUnavailable = (): never => {
   throw new ConflictException({ errorCode: 'LLM_TRANSLATION_UNAVAILABLE' });
 };
 export const translationEnabled = (policy: LlmPolicy | null): policy is LlmPolicy => publicFreePolicy(policy);
-export const translationPolicy = (policy: LlmPolicy): string =>
+const translationVersion = (...parts: unknown[]): string =>
   createHash('sha256')
-    .update(JSON.stringify([TRANSLATION.revision, policy.version, 'selected-normalized-text-only', 'ru']))
+    .update(JSON.stringify([TRANSLATION.revision, ...parts]))
     .digest('hex');
+export const translationPolicy = (policy: LlmPolicy): string =>
+  translationVersion(policy.version, 'selected-normalized-text-only', 'ru');
 export function translationDisclosure(policy: LlmPolicy) {
   return {
     ...disclosure(policy),
@@ -62,14 +64,15 @@ export function translationSelection(
   if (
     typeof findingId !== 'string' ||
     !/^vuln-[a-f0-9]{64}$/.test(findingId) ||
+    typeof assessmentIndex !== 'number' ||
     !Number.isInteger(assessmentIndex) ||
-    (assessmentIndex as number) < 0 ||
-    (assessmentIndex as number) > 15
+    assessmentIndex < 0 ||
+    assessmentIndex > 15
   ) {
     return invalidTranslationRequest();
   }
 
-  return { findingId, assessmentIndex: assessmentIndex as number };
+  return { findingId, assessmentIndex };
 }
 export function translationQuery(query: unknown) {
   if (
@@ -142,30 +145,39 @@ function textFailure(value: string, ceiling: number): FailureReason | undefined 
   return undefined;
 }
 
-const safeText = (value: string, ceiling: number): boolean => textFailure(value, ceiling) === undefined;
+function requireAvailableText(text: TranslationText): void {
+  if (text.title === null && text.description === null) {
+    translationUnavailable();
+  }
+}
+
+function validSourceField(text: Record<string, unknown>, key: keyof TranslationText, ceiling: number) {
+  return text[key] === null || (typeof text[key] === 'string' && !textFailure(text[key], ceiling));
+}
+
+function validSourceText(value: unknown): value is TranslationText {
+  return (
+    exact(value, ['title', 'description']) &&
+    validSourceField(value, 'title', TRANSLATION.titleBytes) &&
+    validSourceField(value, 'description', TRANSLATION.descriptionBytes)
+  );
+}
+
 export function checkedTranslationText(value: unknown): TranslationText {
-  if (
-    !exact(value, ['title', 'description']) ||
-    (value.title !== null &&
-      (typeof value.title !== 'string' || !safeText(value.title, TRANSLATION.titleBytes))) ||
-    (value.description !== null &&
-      (typeof value.description !== 'string' || !safeText(value.description, TRANSLATION.descriptionBytes)))
-  ) {
+  if (!validSourceText(value)) {
     return invalidTranslationRequest();
   }
 
-  if (value.title === null && value.description === null) {
-    return translationUnavailable();
-  }
+  requireAvailableText(value);
 
-  return { title: value.title as string | null, description: value.description as string | null };
+  return { title: value.title, description: value.description };
 }
 function eligible(field: AdvisoryAssessment['title'], ceiling: number): string | null {
   if (
     !['available', 'truncated'].includes(field.state) ||
     field.redacted ||
     field.value === null ||
-    !safeText(field.value, ceiling)
+    textFailure(field.value, ceiling)
   ) {
     return null;
   }
@@ -193,14 +205,10 @@ export function selectedTranslation(
     description: eligible(assessment.description, TRANSLATION.descriptionBytes),
   };
 
-  if (text.title === null && text.description === null) {
-    return translationUnavailable();
-  }
+  requireAvailableText(text);
 
   // Version includes the original field states and identity, not just the egress subset.
-  const sourceVersion = createHash('sha256')
-    .update(JSON.stringify([TRANSLATION.revision, cveId, assessment]))
-    .digest('hex');
+  const sourceVersion = translationVersion(cveId, assessment);
 
   return {
     sourceVersion,
@@ -225,67 +233,65 @@ export function translationBinding(snapshot: TranslationSnapshot): TranslationBi
 }
 const identifiers = (text: string) =>
   [...new Set(text.match(/\b(?:CVE|TEMP|DLA)-[A-Za-z0-9-]+/gi) ?? [])].sort();
+
+function hasIdentifierMismatch(value: string, original: string): boolean {
+  if (JSON.stringify(identifiers(value)) !== JSON.stringify(identifiers(original))) {
+    return true;
+  }
+
+  const supplied = technicalIdentifiers(original),
+    returned = technicalIdentifiers(value);
+
+  return (
+    supplied.some((token) => !returned.includes(token)) || returned.some((token) => !supplied.includes(token))
+  );
+}
+
+function translationFailure(value: string, original: string, ceiling: number): FailureReason | undefined {
+  if (Buffer.byteLength(value) > ceiling) {
+    return 'limit';
+  }
+
+  const failure = textFailure(value, ceiling);
+
+  if (failure) {
+    return failure;
+  }
+
+  if (/[`*#~[\]{}\\]/u.test(withoutPreservedIdentifiers(value, original))) {
+    return 'invalid_markup';
+  }
+
+  if (hasIdentifierMismatch(value, original)) {
+    return 'identifier_mismatch';
+  }
+
+  const prose = withoutPreservedIdentifiers(original, original);
+
+  if (/\p{L}/u.test(prose)) {
+    return russianHumanText(value, original) ? undefined : 'not_russian';
+  }
+
+  return value === original ? undefined : 'nonprose_changed';
+}
+
 function translatedField(
   value: unknown,
   original: string | null,
   ceiling: number,
   phase: 'translation_title' | 'translation_description',
 ): string | null {
-  if (original === null) {
-    if (value !== null) {
-      return invalidReply(phase, 'null_mismatch');
-    }
-
-    return null;
-  }
-
-  if (value === null) {
-    return invalidReply(phase, 'null_mismatch');
+  if (original === null || value === null) {
+    return value === original ? null : invalidReply(phase, 'null_mismatch');
   }
 
   if (typeof value !== 'string') {
     return invalidReply(phase, 'invalid_type');
   }
 
-  if (Buffer.byteLength(value) > ceiling) {
-    return invalidReply(phase, 'limit');
-  }
+  const failure = translationFailure(value, original, ceiling);
 
-  const failure = textFailure(value, ceiling);
-
-  if (failure) {
-    return invalidReply(phase, failure);
-  }
-
-  if (/[`*#~[\]{}\\]/u.test(withoutPreservedIdentifiers(value, original))) {
-    return invalidReply(phase, 'invalid_markup');
-  }
-
-  if (JSON.stringify(identifiers(value)) !== JSON.stringify(identifiers(original))) {
-    return invalidReply(phase, 'identifier_mismatch');
-  }
-
-  const supplied = technicalIdentifiers(original),
-    returned = technicalIdentifiers(value);
-
-  if (
-    supplied.some((token) => !returned.includes(token)) ||
-    returned.some((token) => !supplied.includes(token))
-  ) {
-    return invalidReply(phase, 'identifier_mismatch');
-  }
-
-  const prose = withoutPreservedIdentifiers(original, original);
-
-  if (/\p{L}/u.test(prose)) {
-    if (!russianHumanText(value, original)) {
-      return invalidReply(phase, 'not_russian');
-    }
-  } else if (value !== original) {
-    return invalidReply(phase, 'nonprose_changed');
-  }
-
-  return value;
+  return failure ? invalidReply(phase, failure) : value;
 }
 
 export function validateTranslationReply(value: unknown, original: TranslationText): TranslationText {

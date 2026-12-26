@@ -113,20 +113,19 @@ function fields(value: unknown, names: readonly string[]): value is Record<strin
   );
 }
 
-function fieldsWithOptional(
-  value: unknown,
-  required: readonly string[],
-  optional: readonly string[],
-): value is Record<string, unknown> {
-  if (!isRecord(value)) {
-    return false;
-  }
-
+function fieldsWithOptional(required: readonly string[], optional: readonly string[]) {
   const allowed = new Set([...required, ...optional]);
 
-  return (
-    required.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => allowed.has(key))
-  );
+  return (value: unknown): value is Record<string, unknown> =>
+    isRecord(value) &&
+    required.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => allowed.has(key));
+}
+
+function isMember<T extends string>(choices: readonly T[], value: unknown): value is T {
+  const allowed: readonly unknown[] = choices;
+
+  return allowed.includes(value);
 }
 
 function count(value: unknown, cap: number): value is number {
@@ -204,10 +203,6 @@ export function sanitizeGitHubAdvisorySummary(value: unknown): string | undefine
   return githubAdvisorySummary(clipped) ? clipped : undefined;
 }
 
-function checkOutcome(value: unknown): value is GitHubCheckOutcome {
-  return outcomes.includes(value as GitHubCheckOutcome);
-}
-
 function hasResults(outcome: GitHubCheckOutcome): boolean {
   return outcome === 'checked' || outcome === 'partial';
 }
@@ -223,23 +218,22 @@ const staticCoverageFields = [
   'archiveOmitted',
 ] as const;
 
+function staticCoverageCounts(value: unknown): value is GitHubStaticCoverage {
+  return (
+    fields(value, staticCoverageFields) && staticCoverageFields.every((key) => count(value[key], 50_000))
+  );
+}
+
 function validStaticCoverage(
-  value: unknown,
+  coverage: unknown,
   totalFiles: number,
   inspectedFiles: number,
   omittedFiles: number,
 ): boolean {
-  if (!fields(value, staticCoverageFields)) {
+  if (!staticCoverageCounts(coverage)) {
     return false;
   }
 
-  const counts = value as Record<(typeof staticCoverageFields)[number], unknown>;
-
-  if (!staticCoverageFields.every((key) => count(counts[key], 50_000))) {
-    return false;
-  }
-
-  const coverage = value as Record<(typeof staticCoverageFields)[number], number>;
   const available = coverage.inScope + coverage.outOfScope + coverage.invalidName;
   const inScope =
     coverage.tooLarge +
@@ -251,37 +245,56 @@ function validStaticCoverage(
   return available === totalFiles && coverage.inScope === inScope && coverage.archiveOmitted <= omittedFiles;
 }
 
-const staticFields = ['outcome', 'inspectedFiles', 'findings'];
+const hasStaticFields = fieldsWithOptional(
+  ['outcome', 'inspectedFiles', 'findings'],
+  ['findingsComplete', 'coverage'],
+);
+
+function validStaticFinding(finding: unknown): boolean {
+  return (
+    fields(finding, ['ruleId', 'path', 'line']) &&
+    githubRuleId(finding.ruleId) &&
+    (finding.path === null || githubReportPath(finding.path)) &&
+    (finding.line === null || githubLine(finding.line))
+  );
+}
 
 function validStatic(value: unknown, totalFiles: number, omittedFiles: number): boolean {
-  if (!fieldsWithOptional(value, staticFields, ['findingsComplete', 'coverage'])) {
+  if (!hasStaticFields(value)) {
     return false;
   }
 
   const { outcome, inspectedFiles, findings, findingsComplete, coverage } = value;
 
   return (
-    checkOutcome(outcome) &&
+    isMember(outcomes, outcome) &&
     count(inspectedFiles, totalFiles) &&
     Array.isArray(findings) &&
     findings.length <= 256 &&
     (findingsComplete === undefined || typeof findingsComplete === 'boolean') &&
     (coverage === undefined || validStaticCoverage(coverage, totalFiles, inspectedFiles, omittedFiles)) &&
     (hasResults(outcome) || findings.length === 0) &&
-    findings.every(
-      (finding) =>
-        fields(finding, ['ruleId', 'path', 'line']) &&
-        githubRuleId(finding.ruleId) &&
-        (finding.path === null || githubReportPath(finding.path)) &&
-        (finding.line === null || githubLine(finding.line)),
-    )
+    findings.every(validStaticFinding)
+  );
+}
+
+function knownManifest(item: Record<string, unknown>, manifests: ReadonlySet<string>): boolean {
+  return typeof item.manifest === 'string' && manifests.has(item.manifest);
+}
+
+function validPackage(pkg: unknown, manifests: ReadonlySet<string>): boolean {
+  return (
+    fields(pkg, ['manifest', 'name', 'version']) &&
+    knownManifest(pkg, manifests) &&
+    githubPackageName(pkg.name) &&
+    githubPackageVersion(pkg.version)
   );
 }
 
 function validDependencies(value: unknown): value is GitHubDependencyResult {
   if (
     !fields(value, ['outcome', 'lockfiles', 'packages']) ||
-    !checkOutcome(value.outcome) ||
+    !isMember(outcomes, value.outcome) ||
     !Array.isArray(value.lockfiles) ||
     value.lockfiles.length > 32 ||
     !value.lockfiles.every(githubReportPath) ||
@@ -295,49 +308,48 @@ function validDependencies(value: unknown): value is GitHubDependencyResult {
 
   const manifests = new Set(value.lockfiles);
 
-  return value.packages.every(
-    (pkg) =>
-      fields(pkg, ['manifest', 'name', 'version']) &&
-      typeof pkg.manifest === 'string' &&
-      manifests.has(pkg.manifest) &&
-      githubPackageName(pkg.name) &&
-      githubPackageVersion(pkg.version),
+  return value.packages.every((pkg) => validPackage(pkg, manifests));
+}
+
+const hasAdvisoryFields = fieldsWithOptional(
+  ['manifest', 'id', 'packageName', 'installedVersion', 'fixedVersion', 'severity'],
+  ['fixedVersions', 'summary'],
+);
+
+function validFixedVersions(versions: unknown): boolean {
+  return (
+    Array.isArray(versions) &&
+    versions.length >= 2 &&
+    versions.length <= GITHUB_FIXED_VERSIONS_LIMIT &&
+    versions.every(githubPackageVersion) &&
+    new Set(versions).size === versions.length
   );
 }
 
-const advisoryFields = ['manifest', 'id', 'packageName', 'installedVersion', 'fixedVersion', 'severity'];
-
 function validAdvisory(item: unknown, manifests: ReadonlySet<string>): boolean {
-  if (!fieldsWithOptional(item, advisoryFields, ['fixedVersions', 'summary'])) {
+  if (!hasAdvisoryFields(item)) {
     return false;
   }
 
   const { fixedVersion, fixedVersions } = item;
 
   return (
-    typeof item.manifest === 'string' &&
-    manifests.has(item.manifest) &&
+    knownManifest(item, manifests) &&
     typeof item.id === 'string' &&
     /^(?:CVE-\d{4}-\d{4,12}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2})$/i.test(item.id) &&
     githubPackageName(item.packageName) &&
     githubPackageVersion(item.installedVersion) &&
     (fixedVersion === null || githubPackageVersion(fixedVersion)) &&
-    (!Object.hasOwn(item, 'fixedVersions') ||
-      (fixedVersion === null &&
-        Array.isArray(fixedVersions) &&
-        fixedVersions.length >= 2 &&
-        fixedVersions.length <= GITHUB_FIXED_VERSIONS_LIMIT &&
-        fixedVersions.every(githubPackageVersion) &&
-        new Set(fixedVersions).size === fixedVersions.length)) &&
+    (!Object.hasOwn(item, 'fixedVersions') || (fixedVersion === null && validFixedVersions(fixedVersions))) &&
     (!Object.hasOwn(item, 'summary') || githubAdvisorySummary(item.summary)) &&
-    severities.includes(item.severity as GitHubAdvisory['severity'])
+    isMember(severities, item.severity)
   );
 }
 
 function validVulnerabilities(value: unknown, lockfiles: readonly string[]): boolean {
   if (
     !fields(value, ['outcome', 'dbUpdatedAt', 'findings']) ||
-    !checkOutcome(value.outcome) ||
+    !isMember(outcomes, value.outcome) ||
     !Array.isArray(value.findings) ||
     value.findings.length > GITHUB_ADVISORY_LIMIT
   ) {
@@ -353,24 +365,27 @@ function validVulnerabilities(value: unknown, lockfiles: readonly string[]): boo
   return timestamp(value.dbUpdatedAt) && value.findings.every((finding) => validAdvisory(finding, manifests));
 }
 
-function validReport(value: unknown, expectedCommitUrl: string): value is GitHubSourceReport {
+const reportHeaderFields = [
+  'version',
+  'commitUrl',
+  'archiveSha256',
+  'checkedAt',
+  'trackedFiles',
+  'inspectedFiles',
+  'omittedFiles',
+];
+const reportSections = ['dependencies', 'vulnerabilities', 'secrets', 'configuration'];
+const reportFields = [...reportHeaderFields, ...reportSections];
+const reportFieldsWithOmissions = [...reportHeaderFields, 'omissions', ...reportSections];
+
+type ReportHeader = Record<string, unknown> &
+  Pick<GitHubSourceReport, 'trackedFiles' | 'inspectedFiles' | 'omittedFiles'>;
+
+function validReportHeader(value: unknown, expectedCommitUrl: string): value is ReportHeader {
   const hasOmissions = value !== null && typeof value === 'object' && Object.hasOwn(value, 'omissions');
 
   return (
-    fields(value, [
-      'version',
-      'commitUrl',
-      'archiveSha256',
-      'checkedAt',
-      'trackedFiles',
-      'inspectedFiles',
-      'omittedFiles',
-      ...(hasOmissions ? ['omissions'] : []),
-      'dependencies',
-      'vulnerabilities',
-      'secrets',
-      'configuration',
-    ]) &&
+    fields(value, hasOmissions ? reportFieldsWithOmissions : reportFields) &&
     value.version === 1 &&
     value.commitUrl === expectedCommitUrl &&
     typeof value.archiveSha256 === 'string' &&
@@ -379,7 +394,13 @@ function validReport(value: unknown, expectedCommitUrl: string): value is GitHub
     count(value.trackedFiles, 50_000) &&
     count(value.inspectedFiles, value.trackedFiles) &&
     value.omittedFiles === value.trackedFiles - value.inspectedFiles &&
-    (!hasOmissions || validOmissions(value.omissions, value.omittedFiles)) &&
+    (!hasOmissions || validOmissions(value.omissions, value.omittedFiles))
+  );
+}
+
+function validReport(value: unknown, expectedCommitUrl: string): value is GitHubSourceReport {
+  return (
+    validReportHeader(value, expectedCommitUrl) &&
     validDependencies(value.dependencies) &&
     validVulnerabilities(value.vulnerabilities, value.dependencies.lockfiles) &&
     validStatic(value.secrets, value.inspectedFiles, value.omittedFiles) &&
@@ -412,8 +433,8 @@ export function parseGitHubScanOutcome(value: unknown, expectedCommitUrl: string
     throw new TypeError('Invalid GitHub scan target');
   }
 
-  if (fields(value, ['failureCode']) && failures.includes(value.failureCode as GitHubScanFailureCode)) {
-    return { failureCode: value.failureCode as GitHubScanFailureCode };
+  if (fields(value, ['failureCode']) && isMember(failures, value.failureCode)) {
+    return { failureCode: value.failureCode };
   }
 
   if (

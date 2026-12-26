@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import * as Tabs from '@radix-ui/react-tabs';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -20,21 +19,21 @@ import {
 } from '@/features/scan-status';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
-import { reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
+import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { FindingsVisit, useFindingsVisit } from '@/features/scans/report/model/findingsVisit';
 import { ReportPageSessionExpiryContext } from '@/features/scans/report/pageSession';
-import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
 import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
-import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
+import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
+import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import type { ScanCoverage, ScanResults, ScanStatus } from '@/shared/api/scans/scanTransport';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
@@ -44,7 +43,12 @@ import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview, scanReportOutcomeId } from './detail/ScanReportOverview/ScanReportOverview';
 import { ScanReportEvidencePage } from './detail/ScanReportEvidencePage/ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from '@/features/scan-sbom-watch';
-import { ReportPanel } from './detail/ReportPanel/ReportPanel';
+import { ScanReportTabs } from './detail/ScanReportTabs/ScanReportTabs';
+import {
+  cancellationErrorMessage,
+  reportPresentation,
+  statusErrorMessage,
+} from './detail/scanDetailPresentation';
 import { ScanCancellationControls } from './detail/ScanCancellationControls/ScanCancellationControls';
 import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader/ScanDetailHeader';
 import { ScanFindingsSection } from './detail/ScanFindingsSection/ScanFindingsSection';
@@ -55,8 +59,7 @@ import { useReportNavigation } from './detail/useReportNavigation';
 import { useHomeEntryScroll } from './useHomeEntryScroll';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
-import { isSavedScan } from '@/features/saved-report/target';
-import { reportCoverage } from './detail/reportCoverage';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -201,6 +204,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     !!scan.data &&
     isActiveScanState(scan.data.state);
   const showSnapshot = canShowSnapshot && !waitingForCancelledResults;
+  const reportStatus = showSnapshot ? snapshot : undefined;
   useLayoutEffect(() => {
     // Consume a focus handoff when the report (and its PDF action) is replaced by a denial.
     restoreFocus(enabled && !showStatusRetry);
@@ -209,15 +213,12 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const backgroundRetry = staleSnapshot && retriedError !== scan.errorUpdateCount;
   useErrorToast(
     showStatusError && (!statusRequestPending || backgroundRetry)
-      ? reportSessionExpired
-        ? 'Доступ к отчёту утрачен.'
-        : waitingForCancelledResults
-          ? 'Не удалось обновить результаты.'
-          : staleSnapshot
-            ? 'Не удалось обновить статус.'
-            : showStatusRetry
-              ? 'Не удалось загрузить статус проверки.'
-              : 'Не удалось загрузить отчёт.'
+      ? statusErrorMessage({
+          reportSessionExpired,
+          waitingForCancelledResults,
+          staleSnapshot,
+          showStatusRetry,
+        })
       : null,
   );
   const cancelError = cancellation.error;
@@ -226,18 +227,8 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     cancellation.isError &&
     scan.data?.state !== 'cancelling' &&
     scan.data?.state !== 'cancelled';
-  useErrorToast(
-    !showCancelError
-      ? null
-      : cancelError instanceof ScanAccessError
-        ? cancelError.status === 401
-          ? 'Сессия недействительна. Войдите заново.'
-          : 'Нет доступа к отмене.'
-        : cancelError instanceof ScanHttpError && [400, 409].includes(cancelError.status)
-          ? 'Отмена отклонена.'
-          : 'Отмена не подтверждена.',
-  );
-  const checkSnapshot = showSnapshot && scan.data ? scanCheckSnapshot(scan.data) : undefined;
+  useErrorToast(showCancelError ? cancellationErrorMessage(cancelError) : null);
+  const checkSnapshot = reportStatus ? scanCheckSnapshot(reportStatus) : undefined;
   const vulnEntry = checkSnapshot?.entries.find((entry) => entry.check === 'vuln');
   const report = useQuery({
     queryKey: ['scan-results', 'fixture', scanId],
@@ -250,9 +241,13 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     !demo && showSnapshot && scan.dataUpdatedAt ? new Date(scan.dataUpdatedAt).toISOString() : null;
   const reportReady =
     lastUpdated && !staleSnapshot && (scan.data?.state === 'completed' || scan.data?.state === 'partial');
-  const tabbedReport = showSnapshot && !staleSnapshot && scan.data?.state === 'completed';
-  const showSummary = tabbedReport && !demo && !!live;
-  const showChat = !demo && !!live && showSnapshot && !staleSnapshot && !active;
+  const { tabbedReport, showSummary, showChat, showScore, translationStatus } = reportPresentation({
+    status: reportStatus,
+    demo,
+    live: !!live,
+    active,
+    stale: staleSnapshot,
+  });
 
   useScanStatusHints({ demo, active, transport, queryClient, scanId, scope });
   const wasActive = useRef(false);
@@ -274,24 +269,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
 
   const reportData = demo && scan.isSuccess && report.isSuccess ? report.data : undefined;
   const { pendingChecks, coverage } = reportCoverage({ demo, active, snapshot, checkSnapshot, reportData });
-  const {
-    location,
-    activeTab,
-    tabList,
-    chatWidget,
-    chatOpener,
-    filter,
-    coverageOpen,
-    changeFilter,
-    setCoverageOpen,
-    openCoverage,
-    activateTab,
-    handleOverviewLink,
-    handleOverviewFindings,
-    handleOverviewCoverage,
-    handleChatLink,
-    navigateSource,
-  } = useReportNavigation({
+  const navigation = useReportNavigation({
     navigate,
     demo,
     live,
@@ -306,6 +284,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     showChat,
   });
 
+  const { location, filter, changeFilter, navigateSource } = navigation;
   const visit = useFindingsVisit(scope, scanId, demo);
   const chooseCategory = useFindingsCategory({
     initialCategory: visit.initial?.category,
@@ -318,39 +297,14 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     changeFilter,
   });
 
-  const statusDetails =
-    showSnapshot && scan.data ? (
-      <ScanTechnicalDetails
-        key="scan-details"
-        demo={demo}
-        status={scan.data}
-        scanId={scanId}
-        terminalProgress={
-          !active ? (
-            <details className="scan-a1__technical scan-a1__terminal-progress">
-              <summary>Ход проверки</summary>
-              <ScanProgressPanel scan={scan.data} />
-            </details>
-          ) : null
-        }
-        cancellation={
-          <ScanCancellationControls
-            triggerRef={trackCancel}
-            fallbackRef={statusHeading}
-            canCancel={!demo && transport.capabilities.cancel && canCancelScanState(scan.data.state)}
-            staleSnapshot={staleSnapshot}
-            pending={cancellation.isPending}
-            onCancel={() => cancellation.mutate(scanId)}
-          />
-        }
-      />
-    ) : null;
+  // Both panels reset on any change to the full snapshot or its session.
+  const snapshotKey = showSummary || showChat ? JSON.stringify([scope, reportStatus]) : null;
 
-  const chatLink = showChat ? (
-    <a ref={chatOpener} className="scan-a1__chat-action" href="#scan-report-chat" onClick={handleChatLink}>
-      Задать вопрос
-    </a>
-  ) : null;
+  function jumpToSummarySection(hash: string) {
+    if (hash !== location.hash) {
+      void navigate({ pathname: location.pathname, search: location.search, hash }, { replace: true });
+    }
+  }
 
   return (
     <ScoreEvidenceContext.Provider value={evidence.capture}>
@@ -387,9 +341,9 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                 >
                   {statusRequestPending ? 'Получаем статус…' : 'Попробовать ещё раз'}
                 </GuardedButton>
-              ) : showSnapshot && scan.data && isSavedScan(scan.data) ? (
+              ) : reportStatus && isSavedScan(reportStatus) ? (
                 <ImageReportPdfButton
-                  status={scan.data}
+                  status={reportStatus}
                   transport={transport}
                   demo={demo}
                   scope={scope}
@@ -406,13 +360,13 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                   {statusRequestPending ? 'Загружаем результаты…' : 'Ожидаем обновления результатов.'}
                 </p>
               </ScanDetailStatus>
-            ) : showSnapshot && scan.data ? (
-              <ScanDetailStatus state={scan.data.state} active={active}>
-                {active ? <ScanProgressPanel scan={scan.data} observedAt={scan.dataUpdatedAt} /> : null}
+            ) : reportStatus ? (
+              <ScanDetailStatus state={reportStatus.state} active={active}>
+                {active ? <ScanProgressPanel scan={reportStatus} observedAt={scan.dataUpdatedAt} /> : null}
                 {lastUpdated ? <ScanUpdatedStatus updatedAt={lastUpdated} /> : null}
                 {reportReady ? (
                   <p>
-                    {scan.data.state === 'partial' ? 'Частичный отчёт готов.' : 'Отчёт готов.'}{' '}
+                    {reportStatus.state === 'partial' ? 'Частичный отчёт готов.' : 'Отчёт готов.'}{' '}
                     <a ref={resultsLink} href={`#${scanReportOutcomeId}`}>
                       К результатам проверки
                     </a>
@@ -421,9 +375,8 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               </ScanDetailStatus>
             ) : null}
           </ScanDetailHeader>
-          {/* The keyed details panel moves after findings without closing its open sheet. */}
-          {showSnapshot && !staleSnapshot && scan.data ? (
-            <ScanStatusAnnouncement key={JSON.stringify([demo, scope, scanId])} scan={scan.data} />
+          {reportStatus && !staleSnapshot ? (
+            <ScanStatusAnnouncement key={JSON.stringify([demo, scope, scanId])} scan={reportStatus} />
           ) : null}
           {!enabled ? (
             <Alert tone="neutral">
@@ -443,148 +396,184 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               </div>
             </>
           ) : null}
-          {!demo &&
-          live?.scope[2] &&
-          showSnapshot &&
-          !staleSnapshot &&
-          scan.isFetchedAfterMount &&
-          scan.data ? (
-            <ScanSbomWatchToggle owner={live.scope[2]} status={scan.data} />
+          {!demo && live?.scope[2] && reportStatus && !staleSnapshot && scan.isFetchedAfterMount ? (
+            <ScanSbomWatchToggle owner={live.scope[2]} status={reportStatus} />
           ) : null}
-          {showSnapshot && scan.data ? (
-            <Tabs.Root value={activeTab} activationMode="manual" onValueChange={activateTab}>
-              <div onClick={handleOverviewLink}>
-                <ScanReportOverview
-                  status={scan.data}
-                  onShowFindings={handleOverviewFindings}
-                  onShowCoverage={handleOverviewCoverage}
-                />
-                {!active && !staleSnapshot && (
-                  <>
-                    <SecurityScore status={scan.data} counts={evidence.counts} detailsRef={scoreDetails} />
-                    <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
-                      <RemediationPlan
-                        status={scan.data}
-                        transport={transport}
-                        scope={demo ? ['fixture'] : scope}
-                        demo={demo}
-                        onNavigateSource={navigateSource}
-                      />
-                    </ReportPageSessionExpiryContext.Provider>
-                  </>
-                )}
-              </div>
-              {tabbedReport ? (
-                <div className="scan-a1__tab-bar">
-                  <Tabs.List ref={tabList} className="scan-a1__tab-list" aria-label="Разделы отчёта">
-                    {reportTabs
-                      .filter(({ id }) => id !== 'ai' || showSummary)
-                      .map(({ id, label }) => (
-                        <Tabs.Trigger key={id} value={id} className="scan-a1__tab">
-                          {label}
-                        </Tabs.Trigger>
-                      ))}
-                  </Tabs.List>
-                  {chatLink}
-                </div>
-              ) : (
-                <nav className="scan-a1__report-nav" aria-label="Разделы отчёта">
-                  <a href={`#${reportSourceTargets.all}`} onClick={() => changeFilter('all')}>
-                    Находки и исправления
-                  </a>
-                  <a href={`#${reportCoverageIds.disclosure}`} onClick={openCoverage}>
-                    Что проверено
-                  </a>
-                  {chatLink}
-                </nav>
-              )}
-
-              {active ? statusDetails : null}
-
-              <div className={tabbedReport ? 'scan-a1__tab-panels' : 'scan-a1__grid'}>
-                <ReportPanel value="findings" tabbed={tabbedReport} selected={activeTab === 'findings'}>
-                  <ScanFindingsSection
-                    demo={demo}
-                    vulnerabilitiesUnavailable={demo && !checkSnapshot?.requested.includes('vuln')}
-                    filter={filter}
-                    disabled={staleSnapshot}
-                    onFilterChange={chooseCategory}
-                    configuration={
-                      scan.data.config ? <ReportImageConfiguration config={scan.data.config} /> : null
-                    }
-                  >
-                    <AdvisoryTranslationScope
-                      status={!demo && live && !staleSnapshot && !active ? scan.data : null}
-                      visible={!tabbedReport || activeTab === 'findings'}
-                    >
-                      <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
-                        <FindingsVisit.Provider value={visit}>
-                          <ScanReportSections
-                            status={scan.data}
-                            transport={transport}
-                            scope={scope}
-                            demo={demo}
-                            filter={filter}
-                            findingsVisible={!tabbedReport || activeTab === 'findings'}
-                            onResetFilter={() => chooseCategory('all')}
-                          />
-                        </FindingsVisit.Provider>
-                      </ReportPageSessionExpiryContext.Provider>
-                    </AdvisoryTranslationScope>
-                  </ScanFindingsSection>
-                </ReportPanel>
-                <ReportPanel value="coverage" tabbed={tabbedReport} selected={activeTab === 'coverage'}>
-                  <ReportCoverage
-                    status={scan.data}
-                    coverage={coverage}
-                    pendingChecks={pendingChecks}
-                    vulnEntry={vulnEntry}
-                    active={active}
-                    open={coverageOpen}
-                    visible={!tabbedReport || activeTab === 'coverage'}
-                    scope={scope}
-                    demo={demo}
-                    isSnapshotVerified={() => snapshotGuard.retainable && !snapshotGuard.accessFailure}
-                    onOpenChange={setCoverageOpen}
+          {reportStatus ? (
+            <ScanReportTabs
+              navigation={navigation}
+              tabbed={tabbedReport}
+              active={active}
+              overview={
+                <>
+                  <ScanReportOverview
+                    status={reportStatus}
+                    onShowFindings={navigation.handleOverviewFindings}
+                    onShowCoverage={navigation.handleOverviewCoverage}
                   />
-                </ReportPanel>
-                {showSummary ? (
-                  <ReportPanel value="ai" tabbed={tabbedReport} selected={activeTab === 'ai'}>
-                    <ScanSummaryPanel
-                      key={JSON.stringify(['summary', scope, scan.data])}
-                      status={scan.data}
-                      transport={transport}
-                      reportLocation={location}
-                      onJumpToSection={(hash) => {
-                        if (hash !== location.hash) {
-                          void navigate(
-                            { pathname: location.pathname, search: location.search, hash },
-                            { replace: true },
-                          );
-                        }
-                      }}
-                      onNavigateSource={navigateSource}
-                      visible={!tabbedReport || activeTab === 'ai'}
+                  {showScore && (
+                    <>
+                      <SecurityScore
+                        status={reportStatus}
+                        counts={evidence.counts}
+                        detailsRef={scoreDetails}
+                      />
+                      <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
+                        <RemediationPlan
+                          status={reportStatus}
+                          transport={transport}
+                          scope={demo ? ['fixture'] : scope}
+                          demo={demo}
+                          onNavigateSource={navigateSource}
+                        />
+                      </ReportPageSessionExpiryContext.Provider>
+                    </>
+                  )}
+                </>
+              }
+              details={
+                <ScanTechnicalDetails
+                  key="scan-details"
+                  demo={demo}
+                  status={reportStatus}
+                  scanId={scanId}
+                  terminalProgress={
+                    !active ? (
+                      <details className="scan-a1__technical scan-a1__terminal-progress">
+                        <summary>Ход проверки</summary>
+                        <ScanProgressPanel scan={reportStatus} />
+                      </details>
+                    ) : null
+                  }
+                  cancellation={
+                    <ScanCancellationControls
+                      triggerRef={trackCancel}
+                      fallbackRef={statusHeading}
+                      canCancel={
+                        !demo && transport.capabilities.cancel && canCancelScanState(reportStatus.state)
+                      }
+                      staleSnapshot={staleSnapshot}
+                      pending={cancellation.isPending}
+                      onCancel={() => cancellation.mutate(scanId)}
                     />
-                  </ReportPanel>
-                ) : null}
-              </div>
-              {!active ? statusDetails : null}
-              {showChat ? (
-                <ScanChatWidget
-                  key={JSON.stringify(['chat', scope, scan.data])}
-                  controlRef={chatWidget}
-                  draftScope="image"
-                  onShowScore={!active && !staleSnapshot ? showScoreDetails : undefined}
-                  status={scan.data}
-                  transport={transport}
-                  onNavigateSource={navigateSource}
+                  }
                 />
-              ) : null}
-            </Tabs.Root>
+              }
+              renderFindings={(visible) => (
+                <ScanFindingsSection
+                  demo={demo}
+                  vulnerabilitiesUnavailable={demo && !checkSnapshot?.requested.includes('vuln')}
+                  filter={filter}
+                  disabled={staleSnapshot}
+                  onFilterChange={chooseCategory}
+                  configuration={
+                    reportStatus.config ? <ReportImageConfiguration config={reportStatus.config} /> : null
+                  }
+                >
+                  <AdvisoryTranslationScope status={translationStatus} visible={visible}>
+                    <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
+                      <FindingsVisit.Provider value={visit}>
+                        <ScanReportSections
+                          status={reportStatus}
+                          transport={transport}
+                          scope={scope}
+                          demo={demo}
+                          filter={filter}
+                          findingsVisible={visible}
+                          onResetFilter={() => chooseCategory('all')}
+                        />
+                      </FindingsVisit.Provider>
+                    </ReportPageSessionExpiryContext.Provider>
+                  </AdvisoryTranslationScope>
+                </ScanFindingsSection>
+              )}
+              renderCoverage={(visible) => (
+                <ReportCoverage
+                  status={reportStatus}
+                  coverage={coverage}
+                  pendingChecks={pendingChecks}
+                  vulnEntry={vulnEntry}
+                  active={active}
+                  open={navigation.coverageOpen}
+                  visible={visible}
+                  scope={scope}
+                  demo={demo}
+                  isSnapshotVerified={() => snapshotGuard.retainable && !snapshotGuard.accessFailure}
+                  onOpenChange={navigation.setCoverageOpen}
+                />
+              )}
+              renderSummary={
+                showSummary
+                  ? (visible) => (
+                      <ScanSummaryPanel
+                        key={`summary:${snapshotKey}`}
+                        status={reportStatus}
+                        transport={transport}
+                        reportLocation={location}
+                        onJumpToSection={jumpToSummarySection}
+                        onNavigateSource={navigateSource}
+                        visible={visible}
+                      />
+                    )
+                  : null
+              }
+              chat={
+                showChat ? (
+                  <ScanChatWidget
+                    key={`chat:${snapshotKey}`}
+                    controlRef={navigation.chatWidget}
+                    draftScope="image"
+                    onShowScore={showScoreDetails}
+                    status={reportStatus}
+                    transport={transport}
+                    onNavigateSource={navigateSource}
+                  />
+                ) : null
+              }
+            />
           ) : null}
         </section>
       </ScanShell>
     </ScoreEvidenceContext.Provider>
   );
+}
+
+function reportCoverage({
+  demo,
+  active,
+  snapshot,
+  checkSnapshot,
+  reportData,
+}: {
+  demo: boolean;
+  active: boolean;
+  snapshot: ScanStatus | undefined;
+  checkSnapshot: ReturnType<typeof scanCheckSnapshot> | undefined;
+  reportData: ScanResults | undefined;
+}) {
+  const pendingChecks = demo
+    ? []
+    : (checkSnapshot?.entries.filter((item) => item.outcome === null).map((item) => item.check) ?? []);
+  const statusCoverage: Array<ScanCoverage & { pendingPublication?: boolean }> | undefined =
+    checkSnapshot?.entries.flatMap(({ check, outcome, result }) =>
+      outcome === null
+        ? []
+        : [
+            {
+              check: scanCheckLabels[check],
+              status: outcome,
+              reason: result?.reason ?? result?.errorCode ?? undefined,
+              failureDetail: result?.failureDetail,
+              scannerVersion: result?.scannerVersion ?? undefined,
+              checksVersion: result?.checksVersion,
+              resourcePolicyVersion: result?.resourcePolicyVersion,
+              pendingPublication: active && !!snapshot?.progress && !result,
+            },
+          ],
+    );
+  // Pinned comparison demos store coverage on the status; legacy demo fixtures use the results page.
+  const useStatusCoverage = !demo || (snapshot && pinnedTarget(snapshot) !== null);
+  const coverage = (useStatusCoverage ? statusCoverage : reportData?.coverage) ?? [];
+
+  return { pendingChecks, coverage };
 }

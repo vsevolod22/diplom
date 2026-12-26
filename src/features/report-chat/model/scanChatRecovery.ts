@@ -4,6 +4,33 @@ import { policyFence } from './chatContext';
 import type { ChatSnapshot } from './chatSnapshot';
 
 type RecoveryReason = 'context' | 'delivery' | 'terminal';
+export type ChatRecoveryOutcome = 'unchanged' | 'pending' | 'failed' | 'completed';
+export type SubmittedChat = { mutationId: string; question: string; context: ChatContext };
+
+// A later refresh may include further turns. A terminal record retires the attempt,
+// but only a verified answer to that exact question can clear its draft.
+export function reconcileSubmittedChat(snapshot: ChatSnapshot, attempt: SubmittedChat) {
+  const { context, history, sources } = snapshot;
+  const turn = history.turns.find((entry) => entry.mutationId === attempt.mutationId);
+
+  if (!turn || turn.state === 'pending') {
+    return null;
+  }
+
+  if (
+    turn.state === 'completed' &&
+    turn.question === attempt.question &&
+    sameChatBinding(turn.report, attempt.context) &&
+    policyFence(context) === policyFence(attempt.context) &&
+    history.epoch === attempt.context.epoch &&
+    history.revision >= attempt.context.revision + 2 &&
+    verifiedChatSources(turn.reply, sources)
+  ) {
+    return 'completed';
+  }
+
+  return 'settled';
+}
 
 export function chatRecoveryReason(error: ChatError): RecoveryReason | null {
   const deliveryFailure =
@@ -34,7 +61,7 @@ export function matchChatRecovery(
   before: ChatContext,
   mutationId: string,
   value: string,
-): 'unchanged' | 'pending' | 'failed' | 'completed' | null {
+): ChatRecoveryOutcome | null {
   if (reason === 'context') {
     if (
       policyFence(recovered.context) !== policyFence(before) ||

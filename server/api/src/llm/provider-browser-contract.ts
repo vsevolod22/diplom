@@ -20,6 +20,19 @@ export const PUBLIC_CHAT_SENT_DATA =
 export const CHAT_LOCAL_RETENTION =
   'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.';
 
+type DisclosureFields = {
+  estimatedPrice: { unit: 'microUSD-per-million-tokens'; input: number; output: number };
+  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA | typeof SOURCE_SCANNER_DATA;
+  lifetimeUserCostMicros?: number;
+};
+type DisclosureBudget =
+  | { monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null }
+  | {
+      monetaryLimit: 'capped';
+      requestBudgetMicros: number;
+      userBudgetMicros: number;
+      scanBudgetMicros: number;
+    };
 export type OpenAiDisclosure = {
   provider: 'OpenAI';
   model: 'gpt-5.4-mini-2026-03-17';
@@ -28,18 +41,8 @@ export type OpenAiDisclosure = {
   providerComplianceNotProvenByDeclaration: true;
   zeroDataRetentionVerified: false;
   costBasis: typeof OPENAI_ESTIMATE_SOURCE;
-  estimatedPrice: { unit: 'microUSD-per-million-tokens'; input: number; output: number };
-  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA | typeof SOURCE_SCANNER_DATA;
-  lifetimeUserCostMicros?: number;
-} & (
-  | { monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null }
-  | {
-      monetaryLimit: 'capped';
-      requestBudgetMicros: number;
-      userBudgetMicros: number;
-      scanBudgetMicros: number;
-    }
-);
+} & DisclosureFields &
+  DisclosureBudget;
 export type ModuleApiDisclosure = {
   provider: 'ModuleAPI';
   model: ModuleApiModel;
@@ -49,18 +52,8 @@ export type ModuleApiDisclosure = {
   zeroDataRetentionVerified: false;
   tariffVerified: false;
   costBasis: typeof MODULEAPI_ESTIMATE_SOURCE;
-  estimatedPrice: { unit: 'microUSD-per-million-tokens'; input: number; output: number };
-  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA | typeof SOURCE_SCANNER_DATA;
-  lifetimeUserCostMicros?: number;
-} & (
-  | { monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null }
-  | {
-      monetaryLimit: 'capped';
-      requestBudgetMicros: number;
-      userBudgetMicros: number;
-      scanBudgetMicros: number;
-    }
-);
+} & DisclosureFields &
+  DisclosureBudget;
 export type ChatDisclosureFields = {
   sentData: typeof CHAT_SENT_DATA | typeof PUBLIC_CHAT_SENT_DATA;
   localRetention: typeof CHAT_LOCAL_RETENTION;
@@ -73,25 +66,15 @@ export type ChatReceipt = Readonly<
   )
 >;
 
-export function openAiDisclosure(
-  policy: OpenAiPolicy,
+function disclosureFields(
+  policy: OpenAiPolicy | ModuleApiPolicy,
   quota: QuotaPolicy,
   publicReport: boolean,
-  sourceReport = false,
-): OpenAiDisclosure {
-  const base: Omit<
-    OpenAiDisclosure,
-    'monetaryLimit' | 'requestBudgetMicros' | 'userBudgetMicros' | 'scanBudgetMicros'
-  > = {
-    provider: 'OpenAI' as const,
-    model: policy.model,
-    retention: policy.retention,
-    operatorApprovedRouting: true as const,
-    providerComplianceNotProvenByDeclaration: true as const,
-    zeroDataRetentionVerified: false as const,
-    costBasis: OPENAI_ESTIMATE_SOURCE,
+  sourceReport: boolean,
+): DisclosureFields & DisclosureBudget {
+  const base: DisclosureFields = {
     estimatedPrice: {
-      unit: 'microUSD-per-million-tokens' as const,
+      unit: 'microUSD-per-million-tokens',
       input: policy.inputPriceMicrosPerMillion,
       output: policy.outputPriceMicrosPerMillion,
     },
@@ -124,56 +107,41 @@ export function openAiDisclosure(
   throw new Error('Incompatible accounting configuration');
 }
 
+export function openAiDisclosure(
+  policy: OpenAiPolicy,
+  quota: QuotaPolicy,
+  publicReport: boolean,
+  sourceReport = false,
+): OpenAiDisclosure {
+  return {
+    provider: 'OpenAI',
+    model: policy.model,
+    retention: policy.retention,
+    operatorApprovedRouting: true,
+    providerComplianceNotProvenByDeclaration: true,
+    zeroDataRetentionVerified: false,
+    costBasis: OPENAI_ESTIMATE_SOURCE,
+    ...disclosureFields(policy, quota, publicReport, sourceReport),
+  };
+}
+
 export function moduleApiDisclosure(
   policy: ModuleApiPolicy,
   quota: QuotaPolicy,
   publicReport: boolean,
   sourceReport = false,
 ): ModuleApiDisclosure {
-  const base: Omit<
-    ModuleApiDisclosure,
-    'monetaryLimit' | 'requestBudgetMicros' | 'userBudgetMicros' | 'scanBudgetMicros'
-  > = {
-    provider: 'ModuleAPI' as const,
+  return {
+    provider: 'ModuleAPI',
     model: policy.model,
     retention: policy.retention,
-    operatorApprovedRouting: true as const,
-    providerComplianceNotProvenByDeclaration: true as const,
-    zeroDataRetentionVerified: false as const,
-    tariffVerified: false as const,
+    operatorApprovedRouting: true,
+    providerComplianceNotProvenByDeclaration: true,
+    zeroDataRetentionVerified: false,
+    tariffVerified: false,
     costBasis: MODULEAPI_ESTIMATE_SOURCE,
-    estimatedPrice: {
-      unit: 'microUSD-per-million-tokens' as const,
-      input: policy.inputPriceMicrosPerMillion,
-      output: policy.outputPriceMicrosPerMillion,
-    },
-    data: sourceReport ? SOURCE_SCANNER_DATA : publicReport ? PUBLIC_SCANNER_DATA : LEGACY_SCANNER_DATA,
-    ...(quota.lifetimeUserCostMicros !== undefined
-      ? { lifetimeUserCostMicros: quota.lifetimeUserCostMicros }
-      : {}),
+    ...disclosureFields(policy, quota, publicReport, sourceReport),
   };
-
-  if (policy.monetaryLimit === 'uncapped' && quota.monetaryLimit === 'uncapped') {
-    return {
-      ...base,
-      monetaryLimit: 'uncapped',
-      requestBudgetMicros: null,
-      userBudgetMicros: null,
-      scanBudgetMicros: null,
-    };
-  }
-
-  if (policy.monetaryLimit !== 'uncapped' && quota.monetaryLimit !== 'uncapped') {
-    return {
-      ...base,
-      monetaryLimit: 'capped',
-      requestBudgetMicros: policy.requestBudgetMicros,
-      userBudgetMicros: quota.user.costMicros,
-      scanBudgetMicros: quota.scan.costMicros,
-    };
-  }
-
-  throw new Error('Incompatible accounting configuration');
 }
 
 export function validChatReceipt(value: unknown, outputTokens = 4096): value is ChatReceipt {

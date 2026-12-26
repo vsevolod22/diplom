@@ -20,46 +20,38 @@ export function ScanListAnnouncement({
   imagesOnly?: boolean;
   demo?: boolean;
 }) {
-  const hasCount = scanCount !== undefined && (scanCount !== 0 || showEmptyHistory);
+  let announcement = '';
+  let statusLabel: string | undefined;
+  let className = 'sr-only';
 
-  if (demo && canAnnounce && !pending && hasCount) {
-    return (
-      <InlineStatus
-        className="text-sm font-semibold"
-        aria-live="polite"
-        aria-label="Список проверок загружен"
-      >
-        {hasNextPage ? `Загружено ${scanCount}. Доступна следующая страница.` : `Всего ${scanCount}`}
-      </InlineStatus>
-    );
+  if (canAnnounce && pending) {
+    statusLabel = 'Загрузка списка проверок';
+    announcement = scanCount === undefined ? 'Загружаем список…' : 'Загружаем страницу…';
+  } else if (canAnnounce && scanCount !== undefined && (scanCount !== 0 || showEmptyHistory)) {
+    statusLabel = 'Список проверок загружен';
+    const pagination = paginationStatus(hasNextPage);
+
+    if (demo) {
+      className = 'text-sm font-semibold';
+      announcement = hasNextPage ? `Загружено ${scanCount}.${pagination}` : `Всего ${scanCount}`;
+    } else {
+      announcement = `Показано проверок${imagesOnly ? ' образов' : ''}: ${scanCount}.${pagination}`;
+    }
   }
 
-  const announcement = !canAnnounce
-    ? ''
-    : pending
-      ? scanCount !== undefined
-        ? 'Загружаем страницу…'
-        : 'Загружаем список…'
-      : hasCount
-        ? `Показано проверок${imagesOnly ? ' образов' : ''}: ${scanCount}.${hasNextPage === undefined ? '' : ` ${paginationStatus(hasNextPage)}`}`
-        : '';
-  const statusLabel = !canAnnounce
-    ? undefined
-    : pending
-      ? 'Загрузка списка проверок'
-      : announcement
-        ? 'Список проверок загружен'
-        : undefined;
-
   return (
-    <InlineStatus className="sr-only" aria-live="polite" aria-label={statusLabel}>
+    <InlineStatus className={className} aria-live="polite" aria-label={statusLabel}>
       {announcement}
     </InlineStatus>
   );
 }
 
-function paginationStatus(hasNextPage: boolean) {
-  return hasNextPage ? 'Доступна следующая страница.' : 'Следующих страниц нет.';
+function paginationStatus(hasNextPage?: boolean) {
+  if (hasNextPage === undefined) {
+    return '';
+  }
+
+  return hasNextPage ? ' Доступна следующая страница.' : ' Следующих страниц нет.';
 }
 
 export function ScanListSnapshot({
@@ -74,7 +66,7 @@ export function ScanListSnapshot({
   return (
     <p className="workbench-v2__snapshot scan-records-counter">
       Показано проверок{imagesOnly ? ' образов' : ''}: <strong>{scanCount}</strong>.
-      {hasNextPage === undefined ? null : ` ${paginationStatus(hasNextPage)}`}
+      {paginationStatus(hasNextPage)}
     </p>
   );
 }

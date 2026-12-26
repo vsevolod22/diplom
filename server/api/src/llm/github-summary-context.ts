@@ -214,23 +214,23 @@ export function validGitHubSummaryInput(report: ReportContext): boolean {
     : validGitHubAdvisorySummaryInput(report);
 }
 
-function validGitHubAdvisorySummaryInput(report: ReportContext): boolean {
+const summaryKeys = [
+  'scope',
+  'scanId',
+  'digest',
+  'platform',
+  'reportVersion',
+  'state',
+  'requestedChecks',
+  'coverage',
+  'findings',
+  'findingCount',
+  'checkedIsNotSafe',
+  'omittedEvidence',
+];
+
+function validGitHubReportMetadata(report: ReportContext): boolean {
   return (
-    exact(report, [
-      'scope',
-      'scanId',
-      'digest',
-      'platform',
-      'reportVersion',
-      'state',
-      'requestedChecks',
-      'coverage',
-      'findings',
-      'findingCount',
-      'checkedIsNotSafe',
-      'omittedEvidence',
-    ]) &&
-    report.scope === GITHUB_SCAN_SCOPE &&
     report.platform === 'source' &&
     typeof report.scanId === 'string' &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(report.scanId) &&
@@ -238,7 +238,15 @@ function validGitHubAdvisorySummaryInput(report: ReportContext): boolean {
     /^sha256:[a-f0-9]{64}$/.test(report.digest) &&
     typeof report.reportVersion === 'string' &&
     /^[a-f0-9]{64}$/.test(report.reportVersion) &&
-    ['completed', 'partial'].includes(report.state) &&
+    ['completed', 'partial'].includes(report.state)
+  );
+}
+
+function validGitHubAdvisorySummaryInput(report: ReportContext): boolean {
+  return (
+    exact(report, summaryKeys) &&
+    report.scope === GITHUB_SCAN_SCOPE &&
+    validGitHubReportMetadata(report) &&
     Array.isArray(report.requestedChecks) &&
     report.requestedChecks.length === 1 &&
     report.requestedChecks[0] === 'vuln' &&
@@ -269,21 +277,7 @@ function validGitHubAdvisorySummaryInput(report: ReportContext): boolean {
 }
 
 function validGitHubFullSummaryInput(report: ReportContext): boolean {
-  const keys = [
-    'scope',
-    'scanId',
-    'digest',
-    'platform',
-    'reportVersion',
-    'state',
-    'requestedChecks',
-    'coverage',
-    'findings',
-    'findingCount',
-    'checkedIsNotSafe',
-    'omittedEvidence',
-    'sourceSelection',
-  ];
+  const keys = [...summaryKeys, 'sourceSelection'];
 
   if (report.contextSelection !== undefined) {
     keys.push('contextSelection');
@@ -305,14 +299,7 @@ function validGitHubFullSummaryInput(report: ReportContext): boolean {
     !exact(report, keys) ||
     report.scope !== GITHUB_SCAN_SCOPE ||
     report.sourceSelection !== 'all' ||
-    report.platform !== 'source' ||
-    typeof report.scanId !== 'string' ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(report.scanId) ||
-    typeof report.digest !== 'string' ||
-    !/^sha256:[a-f0-9]{64}$/.test(report.digest) ||
-    typeof report.reportVersion !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(report.reportVersion) ||
-    !['completed', 'partial'].includes(report.state) ||
+    !validGitHubReportMetadata(report) ||
     report.checkedIsNotSafe !== true ||
     report.omittedEvidence !== GITHUB_FULL_OMITTED_EVIDENCE ||
     !Array.isArray(report.requestedChecks) ||

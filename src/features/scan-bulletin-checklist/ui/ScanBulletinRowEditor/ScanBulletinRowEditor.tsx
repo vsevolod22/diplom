@@ -9,10 +9,11 @@ import {
   type BulletinRow,
   type BulletinTarget,
 } from '../../scanBulletinChecklistModel';
-import type { PackageLookup, PackageSource } from '@/features/saved-package-lookup';
+import type { PackageSource } from '@/features/saved-package-lookup';
 import type { PackageQuery } from '@/features/saved-package-lookup/query';
+import type { CheckedRow } from '../../model/bulletinRows';
 
-export type CheckedRow = { source: PackageSource; result: PackageLookup };
+export type { CheckedRow } from '../../model/bulletinRows';
 
 const utcDate = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',

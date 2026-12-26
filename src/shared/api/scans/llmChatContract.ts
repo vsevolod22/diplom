@@ -109,47 +109,44 @@ const githubRuleId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i);
 const githubLine = z.int().min(1).max(5_000_000).nullable();
 // eslint-disable-next-line no-control-regex -- Intentionally reject control characters.
 const githubSummaryControls = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
-const githubSourceFinding = z.union([
-  z
-    .strictObject({
-      check: z.literal('vuln'),
-      findingId: z.string().regex(/^advisory-[1-9]\d{0,2}$/),
-      severity: z.enum(['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
-      advisoryId: githubAdvisoryId,
-      reportedFix: z.boolean(),
-      packageName: githubPackageName,
-      installedVersion: githubPackageVersion,
-      fixedVersion: githubPackageVersion.nullable(),
-      fixedVersions: z.array(githubPackageVersion).min(2).max(12).optional(),
-      summary: z
-        .string()
-        .min(1)
-        .max(400)
-        .refine(
-          (value) =>
-            !githubSummaryControls.test(value) &&
-            !/\b(?:https?:\/\/|www\.)\S+/i.test(value) &&
-            !/[<>]/.test(value),
-        )
-        .optional(),
-    })
-    .refine(
-      (finding) =>
-        finding.reportedFix === (finding.fixedVersion !== null || finding.fixedVersions !== undefined) &&
-        (finding.fixedVersions === undefined ||
-          (finding.fixedVersion === null &&
-            new Set(finding.fixedVersions).size === finding.fixedVersions.length)),
-    ),
-  z
-    .strictObject({
-      check: z.enum(['secret', 'config']),
-      findingId: z.string().regex(/^(?:secret|config)-[1-9]\d{0,2}$/),
-      severity: z.literal('UNKNOWN'),
-      ruleId: githubRuleId,
-      line: githubLine,
-    })
-    .refine((finding) => finding.findingId.startsWith(finding.check === 'secret' ? 'secret-' : 'config-')),
-]);
+const githubSummary = z
+  .string()
+  .min(1)
+  .max(400)
+  .refine(
+    (value) =>
+      !githubSummaryControls.test(value) && !/\b(?:https?:\/\/|www\.)\S+/i.test(value) && !/[<>]/.test(value),
+  );
+const githubAdvisoryFinding = z
+  .strictObject({
+    check: z.literal('vuln'),
+    findingId: z.string().regex(/^advisory-[1-9]\d{0,2}$/),
+    severity: z.enum(['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
+    advisoryId: githubAdvisoryId,
+    reportedFix: z.boolean(),
+    packageName: githubPackageName,
+    installedVersion: githubPackageVersion,
+    fixedVersion: githubPackageVersion.nullable(),
+    fixedVersions: z.array(githubPackageVersion).min(2).max(12).optional(),
+    summary: githubSummary.optional(),
+  })
+  .refine(({ reportedFix, fixedVersion, fixedVersions }) => {
+    if (fixedVersions === undefined) {
+      return reportedFix === (fixedVersion !== null);
+    }
+
+    return reportedFix && fixedVersion === null && new Set(fixedVersions).size === fixedVersions.length;
+  });
+const githubRuleFinding = z
+  .strictObject({
+    check: z.enum(['secret', 'config']),
+    findingId: z.string().regex(/^(?:secret|config)-[1-9]\d{0,2}$/),
+    severity: z.literal('UNKNOWN'),
+    ruleId: githubRuleId,
+    line: githubLine,
+  })
+  .refine((finding) => finding.findingId.startsWith(finding.check === 'secret' ? 'secret-' : 'config-'));
+const githubSourceFinding = z.union([githubAdvisoryFinding, githubRuleFinding]);
 export const chatSourceSchema = z
   .strictObject({ ...chatBindingSchema.shape, finding: z.union([publicSafeFinding, githubSourceFinding]) })
   .refine(
@@ -161,9 +158,12 @@ export const chatSourceSchema = z
         : f.identifierKind === vulnerabilityIdentifierKind(f.cveId) && f.ecosystem === 'deb'),
   )
   .refine((v) => serializedBytes(v) <= CHAT_SOURCE_BUDGET.citationBytes);
+const MAX_REPLY_TEXT_BYTES = 16384;
+const MAX_CITATIONS = 32;
+const MAX_DELTAS = 17;
 const sources = z
   .array(chatSourceSchema)
-  .max(32)
+  .max(MAX_CITATIONS)
   .refine(
     (v) => v.reduce((sum, source) => sum + serializedBytes(source), 0) <= CHAT_SOURCE_BUDGET.sourcesBytes,
   )
@@ -172,10 +172,15 @@ export const chatReplySchema = z
   .strictObject({
     ...chatBindingSchema.shape,
     kind: z.literal('hypothesis'),
-    text: text(16384),
+    text: text(MAX_REPLY_TEXT_BYTES),
     sources: sources.refine((v) => v.length > 0),
   })
   .refine((v) => v.sources.every((s) => sameChatBinding(s, v)));
+const paidReceiptFields = {
+  input: count.positive(),
+  output: count.max(4096),
+  costMicros: count.positive(),
+};
 export const chatReceiptSchema = z.discriminatedUnion('source', [
   z.strictObject({
     input: count,
@@ -183,18 +188,8 @@ export const chatReceiptSchema = z.discriminatedUnion('source', [
     costMicros: z.literal(0),
     source: z.literal('server-validated-provider-reported-not-invoice'),
   }),
-  z.strictObject({
-    input: count.positive(),
-    output: count.max(4096),
-    costMicros: count.positive(),
-    source: z.literal(OPENAI_COST_BASIS),
-  }),
-  z.strictObject({
-    input: count.positive(),
-    output: count.max(4096),
-    costMicros: count.positive(),
-    source: z.literal(MODULEAPI_COST_BASIS),
-  }),
+  z.strictObject({ ...paidReceiptFields, source: z.literal(OPENAI_COST_BASIS) }),
+  z.strictObject({ ...paidReceiptFields, source: z.literal(MODULEAPI_COST_BASIS) }),
 ]);
 const turnBase = {
   id: uuid,
@@ -214,26 +209,32 @@ const turn = z.union([
     .refine((v) => sameChatBinding(v.reply, v.report)),
   z.strictObject({ ...turnBase, state: z.enum(['pending', 'failed', 'cancelled', 'interrupted']) }),
 ]);
+const decision = z
+  .strictObject({
+    id: uuid,
+    mutationId: uuid,
+    kind: z.literal('user-decision'),
+    text: text(2048),
+    report: chatBindingSchema,
+    sources,
+  })
+  .refine((v) => v.sources.every((s) => sameChatBinding(s, v.report)));
+
+function historySourceCount(entry: z.infer<typeof turn> | z.infer<typeof decision>) {
+  if ('sources' in entry) {
+    return entry.sources.length;
+  }
+
+  return entry.state === 'completed' ? entry.reply.sources.length : 0;
+}
+
 export const chatHistorySchema = z
   .strictObject({
     ...chatBindingSchema.shape,
     epoch: uuid,
     revision: count,
     turns: z.array(turn).max(256),
-    decisions: z
-      .array(
-        z
-          .strictObject({
-            id: uuid,
-            mutationId: uuid,
-            kind: z.literal('user-decision'),
-            text: text(2048),
-            report: chatBindingSchema,
-            sources,
-          })
-          .refine((v) => v.sources.every((s) => sameChatBinding(s, v.report))),
-      )
-      .max(128),
+    decisions: z.array(decision).max(128),
     pending: z.strictObject({ turnId: uuid, state: z.literal('pending') }).nullable(),
     retention: z.literal(
       'Confirmed history persists until separately authorized operator lifecycle; no automatic expiry or reset.',
@@ -249,11 +250,7 @@ export const chatHistorySchema = z
       new Set(entries.map((e) => e.mutationId)).size === entries.length &&
       pending.length === (v.pending ? 1 : 0) &&
       (!v.pending || pending[0].id === v.pending.turnId) &&
-      entries.reduce(
-        (n, e) =>
-          n + ('sources' in e ? e.sources.length : e.state === 'completed' ? e.reply.sources.length : 0),
-        0,
-      ) <= 4096
+      entries.reduce((n, entry) => n + historySourceCount(entry), 0) <= 4096
     );
   });
 const LEGACY_CHAT_SENT_DATA =
@@ -336,43 +333,43 @@ export function chatReceiptMatchesProvider(usage: z.infer<typeof chatReceiptSche
           : 'server-validated-provider-reported-not-invoice')
   );
 }
-export const chatResultSchema = z.union([
-  duplicateSchema,
-  z
-    .strictObject({
-      ...chatBindingSchema.shape,
-      epoch: uuid,
-      revision: count,
-      turnId: uuid,
-      deliveryMode: z.enum(['completed-response', 'validated-completed-reply']),
-      reply: chatReplySchema,
-      usage: chatReceiptSchema,
-      ...publicChatMetadataShape,
-      contextSelection: chatContextSelectionSchema.optional(),
-    })
-    .refine(validPublicChatMetadata)
-    .refine(
-      (v) =>
-        v.deliveryMode !== 'completed-response' ||
-        !v.reply.sources.some(
-          (source) =>
-            source.finding.check === 'vuln' &&
-            'identifierKind' in source.finding &&
-            source.finding.identifierKind !== undefined,
-        ) ||
-        v.findingCount !== undefined,
-    )
-    .refine((v) =>
-      v.findingCount === undefined
-        ? v.contextSelection === undefined
-        : !!v.contextSelection &&
-          v.contextSelection.findings + v.contextSelection.selectedFindingIds.length === v.findingCount &&
-          v.reply.sources.every((source) =>
-            v.contextSelection!.selectedFindingIds.includes(source.finding.findingId),
-          ),
-    )
-    .refine((v) => sameChatBinding(v.reply, v)),
-]);
+const completedResultSchema = z
+  .strictObject({
+    ...chatBindingSchema.shape,
+    epoch: uuid,
+    revision: count,
+    turnId: uuid,
+    deliveryMode: z.enum(['completed-response', 'validated-completed-reply']),
+    reply: chatReplySchema,
+    usage: chatReceiptSchema,
+    ...publicChatMetadataShape,
+    contextSelection: chatContextSelectionSchema.optional(),
+  })
+  .refine(validPublicChatMetadata)
+  .refine(
+    (v) =>
+      v.deliveryMode !== 'completed-response' ||
+      !v.reply.sources.some(
+        (source) =>
+          source.finding.check === 'vuln' &&
+          'identifierKind' in source.finding &&
+          source.finding.identifierKind !== undefined,
+      ) ||
+      v.findingCount !== undefined,
+  )
+  .refine(({ findingCount, contextSelection, reply }) => {
+    if (findingCount === undefined) {
+      return contextSelection === undefined;
+    }
+
+    return (
+      !!contextSelection &&
+      contextSelection.findings + contextSelection.selectedFindingIds.length === findingCount &&
+      reply.sources.every((source) => contextSelection.selectedFindingIds.includes(source.finding.findingId))
+    );
+  })
+  .refine((v) => sameChatBinding(v.reply, v));
+export const chatResultSchema = z.union([duplicateSchema, completedResultSchema]);
 export const chatReadinessSchema = z.union([
   z.strictObject({ ...chatBindingSchema.shape, ...publicReadinessShape }).refine(validPublicReadiness),
   z.strictObject({ ...chatBindingSchema.shape, ...openAiReadinessShape }).refine(validOpenAiReadiness),
@@ -395,7 +392,7 @@ export const CHAT_DELIVERY = Object.freeze({
 const frameBase = {
   ...chatBindingSchema.shape,
   v: z.literal(1),
-  seq: count.max(51),
+  seq: count.max(CHAT_DELIVERY.frames - 1),
   deliveryMode: z.literal('validated-completed-reply'),
   nativeProviderStream: z.literal(false),
   epoch: uuid,
@@ -408,13 +405,13 @@ export const chatFrameSchema = z.union([
   z.strictObject({
     ...frameBase,
     type: z.literal('citation'),
-    index: count.max(31),
+    index: count.max(MAX_CITATIONS - 1),
     source: chatSourceSchema,
   }),
   z.strictObject({
     ...frameBase,
     type: z.literal('delta'),
-    index: count.max(16),
+    index: count.max(MAX_DELTAS - 1),
     text: z
       .string()
       .min(1)
@@ -425,9 +422,9 @@ export const chatFrameSchema = z.union([
     type: z.literal('done'),
     outcome: z.literal('completed'),
     kind: z.literal('hypothesis'),
-    textBytes: count.max(16384),
-    citationCount: count.min(1).max(32),
-    deltaCount: count.min(1).max(17),
+    textBytes: count.max(MAX_REPLY_TEXT_BYTES),
+    citationCount: count.min(1).max(MAX_CITATIONS),
+    deltaCount: count.min(1).max(MAX_DELTAS),
   }),
   z.strictObject({
     ...frameBase,
@@ -451,26 +448,136 @@ export const chatFrameSchema = z.union([
     .refine(validProviderError),
 ]);
 
+type ChatFrame = z.infer<typeof chatFrameSchema>;
+type FrameOf<T extends ChatFrame['type']> = Extract<ChatFrame, { type: T }>;
+type DeliveryFailure = {
+  errorCode: 'LLM_UNAVAILABLE' | ProviderErrorCode;
+  providerFailure?: ProviderFailure;
+};
+type ReplyParts = {
+  usage: z.infer<typeof chatReceiptSchema> | undefined;
+  sources: ChatSource[];
+  sourcesBytes: number;
+  deltaCount: number;
+  textBytes: number;
+  text: string;
+};
+
+function invalid(): never {
+  throw new Error('Invalid chat delivery');
+}
+
+function appendCitation(parts: ReplyParts, frame: FrameOf<'citation'>, context: ChatContext) {
+  if (
+    !parts.usage ||
+    parts.deltaCount ||
+    frame.index !== parts.sources.length ||
+    !sameChatBinding(frame.source, context) ||
+    parts.sources.some((s) => s.finding.findingId === frame.source.finding.findingId)
+  ) {
+    invalid();
+  }
+
+  parts.sourcesBytes += serializedBytes(frame.source);
+
+  if (parts.sourcesBytes > CHAT_SOURCE_BUDGET.sourcesBytes) {
+    invalid();
+  }
+
+  parts.sources.push(frame.source);
+}
+
+function appendDelta(parts: ReplyParts, frame: FrameOf<'delta'>) {
+  if (!parts.usage || !parts.sources.length || frame.index !== parts.deltaCount++) {
+    invalid();
+  }
+
+  parts.textBytes += utf8Bytes(frame.text);
+
+  if (parts.textBytes > MAX_REPLY_TEXT_BYTES) {
+    invalid();
+  }
+
+  parts.text += frame.text;
+}
+
+function deliveryFailure(parts: ReplyParts, frame: FrameOf<'error'>, context: ChatContext): DeliveryFailure {
+  if ((frame.receipt === 'accepted') !== !!parts.usage || frame.revision !== context.revision + 2) {
+    invalid();
+  }
+
+  // Classified provider failures carry no answer fragments. Legacy delivery errors can follow partial writes.
+  if (frame.errorCode !== 'LLM_UNAVAILABLE' && (parts.sources.length || parts.deltaCount)) {
+    invalid();
+  }
+
+  return {
+    errorCode: frame.errorCode,
+    ...(frame.providerFailure ? { providerFailure: frame.providerFailure } : {}),
+  };
+}
+
+function deliveryResult(parts: ReplyParts, frame: FrameOf<'done'>, context: ChatContext): ChatResult {
+  if (frame.outcome === 'duplicate') {
+    if (frame.seq !== 0 || frame.revision < context.revision) {
+      invalid();
+    }
+
+    return duplicateSchema.parse({
+      duplicate: true,
+      id: frame.turnId,
+      state: frame.state,
+      epoch: frame.epoch,
+      revision: frame.revision,
+    });
+  }
+
+  if (
+    !parts.usage ||
+    !parts.deltaCount ||
+    frame.textBytes !== parts.textBytes ||
+    frame.deltaCount !== parts.deltaCount ||
+    frame.citationCount !== parts.sources.length
+  ) {
+    invalid();
+  }
+
+  const reply = chatReplySchema.parse({
+    ...contextBinding(context),
+    kind: 'hypothesis',
+    text: parts.text,
+    sources: parts.sources,
+  });
+  const value = {
+    ...contextBinding(context),
+    epoch: frame.epoch,
+    revision: frame.revision,
+    turnId: frame.turnId,
+    deliveryMode: frame.deliveryMode,
+    reply,
+    usage: parts.usage,
+  };
+
+  if (serializedBytes(value) > 102400) {
+    invalid();
+  }
+
+  return chatResultSchema.parse(value);
+}
+
 // Frames never reach a renderer. Publication requires clean EOF, whole-reply validation and durable reread.
 export function createChatFrameParser(context: ChatContext, mutationId: string) {
   uuid.parse(mutationId);
   let tuple: { turnId: string; revision: number } | undefined;
-  let seq = 0,
-    deltaCount = 0,
-    textBytes = 0,
-    sourcesBytes = 0,
-    text = '';
-  let usage: z.infer<typeof chatReceiptSchema> | undefined;
-  const sources: ChatSource[] = [];
-  let terminal:
-    | ChatResult
-    | {
-        errorCode: 'LLM_UNAVAILABLE' | ProviderErrorCode;
-        providerFailure?: ProviderFailure;
-      }
-    | undefined;
-  const invalid = (): never => {
-    throw new Error('Invalid chat delivery');
+  let seq = 0;
+  let terminal: ChatResult | DeliveryFailure | undefined;
+  const parts: ReplyParts = {
+    usage: undefined,
+    sources: [],
+    sourcesBytes: 0,
+    deltaCount: 0,
+    textBytes: 0,
+    text: '',
   };
 
   function parseNextFrame(raw: unknown) {
@@ -502,104 +609,31 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
     accept(raw: unknown) {
       const frame = parseNextFrame(raw);
 
-      if (frame.type === 'error') {
-        if ((frame.receipt === 'accepted') !== !!usage || frame.revision !== context.revision + 2) {
-          invalid();
-        }
+      switch (frame.type) {
+        case 'usage':
+          if (
+            frame.seq !== 0 ||
+            frame.revision !== context.revision + 2 ||
+            !chatReceiptMatchesProvider(frame.usage, context)
+          ) {
+            invalid();
+          }
 
-        // Classified provider failures carry no answer fragments. Legacy delivery errors can follow partial writes.
-        if (frame.errorCode !== 'LLM_UNAVAILABLE' && (sources.length || deltaCount)) {
-          invalid();
-        }
+          parts.usage = frame.usage;
 
-        terminal = {
-          errorCode: frame.errorCode,
-          ...(frame.providerFailure ? { providerFailure: frame.providerFailure } : {}),
-        };
-      } else if (frame.type === 'usage') {
-        if (
-          frame.seq !== 0 ||
-          frame.revision !== context.revision + 2 ||
-          !chatReceiptMatchesProvider(frame.usage, context)
-        ) {
-          invalid();
-        }
+          return;
+        case 'citation':
+          return appendCitation(parts, frame, context);
+        case 'delta':
+          return appendDelta(parts, frame);
+        case 'error':
+          terminal = deliveryFailure(parts, frame, context);
 
-        usage = frame.usage;
-      } else if (frame.type === 'citation') {
-        if (
-          !usage ||
-          deltaCount ||
-          frame.index !== sources.length ||
-          !sameChatBinding(frame.source, context) ||
-          sources.some((s) => s.finding.findingId === frame.source.finding.findingId)
-        ) {
-          invalid();
-        }
+          return;
+        case 'done':
+          terminal = deliveryResult(parts, frame, context);
 
-        sourcesBytes += serializedBytes(frame.source);
-
-        if (sourcesBytes > CHAT_SOURCE_BUDGET.sourcesBytes) {
-          invalid();
-        }
-
-        sources.push(frame.source);
-      } else if (frame.type === 'delta') {
-        if (!usage || !sources.length || frame.index !== deltaCount++) {
-          invalid();
-        }
-
-        textBytes += utf8Bytes(frame.text);
-
-        if (textBytes > 16384) {
-          invalid();
-        }
-
-        text += frame.text;
-      } else if (frame.outcome === 'duplicate') {
-        if (frame.seq !== 0 || frame.revision < context.revision) {
-          invalid();
-        }
-
-        terminal = duplicateSchema.parse({
-          duplicate: true,
-          id: frame.turnId,
-          state: frame.state,
-          epoch: frame.epoch,
-          revision: frame.revision,
-        });
-      } else {
-        if (
-          !usage ||
-          !deltaCount ||
-          frame.textBytes !== textBytes ||
-          frame.deltaCount !== deltaCount ||
-          frame.citationCount !== sources.length
-        ) {
-          invalid();
-        }
-
-        const reply = chatReplySchema.parse({
-          ...contextBinding(context),
-          kind: 'hypothesis',
-          text,
-          sources,
-        });
-        const value = {
-          ...contextBinding(context),
-          epoch: frame.epoch,
-          revision: frame.revision,
-          turnId: frame.turnId,
-          deliveryMode: frame.deliveryMode,
-          reply,
-          usage,
-        };
-
-        if (serializedBytes(value) > 102400) {
-          invalid();
-        }
-
-        terminal = chatResultSchema.parse(value);
+          return;
       }
     },
     finish() {
@@ -610,11 +644,11 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
       return terminal;
     },
     failedReceipt() {
-      if (!terminal || !('errorCode' in terminal) || !tuple || !usage) {
+      if (!terminal || !('errorCode' in terminal) || !tuple || !parts.usage) {
         return undefined;
       }
 
-      return { turnId: tuple.turnId, costMicros: usage.costMicros };
+      return { turnId: tuple.turnId, costMicros: parts.usage.costMicros };
     },
   };
 }

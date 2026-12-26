@@ -89,22 +89,33 @@ export function gitHubReportCommitIdentity(commitUrl: string) {
   };
 }
 
-export function buildGitHubCycloneDx(report: GitHubSourceReport) {
-  const { repositoryUrl, sha } = gitHubReportCommitIdentity(report.commitUrl);
-  const { inventoryPartial } = githubReportCoverage(report);
-  const { outcome, packages } = report.dependencies;
+function archiveCounts(report: GitHubSourceReport) {
+  return {
+    trackedFiles: report.trackedFiles,
+    inspectedFiles: report.inspectedFiles,
+    omittedFiles: report.omittedFiles,
+  };
+}
+
+function npmIdentity(item: GitHubSourceReport['dependencies']['packages'][number]) {
+  const parts = item.name.split('/');
+  const [scope, localName] = parts;
+  const name = localName ?? scope;
+  const group = localName === undefined ? undefined : scope;
+  const purlName = parts.map(encodeURIComponent).join('/');
+  const purl = `pkg:npm/${purlName}@${encodeURIComponent(item.version)}`;
+
+  return { name, group, purl };
+}
+
+function buildCycloneDxComponents(packages: GitHubSourceReport['dependencies']['packages']) {
   const inventory = new Map<
     string,
     { name: string; group?: string; version: string; lockfiles: Set<string> }
   >();
   for (const item of packages) {
     // Keep lockfile provenance when the same npm package appears more than once.
-    const parts = item.name.split('/');
-    const [scope, localName] = parts;
-    const name = localName ?? scope;
-    const group = localName === undefined ? undefined : scope;
-    const purlName = parts.map(encodeURIComponent).join('/');
-    const purl = `pkg:npm/${purlName}@${encodeURIComponent(item.version)}`;
+    const { name, group, purl } = npmIdentity(item);
     const existing = inventory.get(purl);
 
     if (existing) {
@@ -114,7 +125,7 @@ export function buildGitHubCycloneDx(report: GitHubSourceReport) {
     }
   }
 
-  const components = Array.from(inventory, ([purl, item]) => ({
+  return Array.from(inventory, ([purl, item]) => ({
     type: 'library',
     'bom-ref': purl,
     name: item.name,
@@ -126,13 +137,18 @@ export function buildGitHubCycloneDx(report: GitHubSourceReport) {
       value: lockfile,
     })),
   }));
+}
+
+export function buildGitHubCycloneDx(report: GitHubSourceReport) {
+  const { repositoryUrl, sha } = gitHubReportCommitIdentity(report.commitUrl);
+  const { inventoryPartial } = githubReportCoverage(report);
+  const { outcome, packages } = report.dependencies;
+  const components = buildCycloneDxComponents(packages);
   const metadataProperties = {
     scope: 'npm ecosystem lockfiles',
     reportVersion: report.version,
     archiveSha256: report.archiveSha256,
-    trackedFiles: report.trackedFiles,
-    inspectedFiles: report.inspectedFiles,
-    omittedFiles: report.omittedFiles,
+    ...archiveCounts(report),
     dependencyOutcome: outcome,
     partialEvidence: inventoryPartial,
   };
@@ -189,11 +205,21 @@ function lockfileLocation(path: string) {
   return { locations: [{ physicalLocation: { artifactLocation: { uri } } }] };
 }
 
-export function buildGitHubSarif(report: GitHubSourceReport) {
-  const { repositoryUrl, sha } = gitHubReportCommitIdentity(report.commitUrl);
-  const { vulnerabilities, secrets, configuration } = report;
-  const rules = new Map<string, { id: string; shortDescription: { text: string }; helpUri?: string }>();
-  const advisories = vulnerabilities.findings.flatMap((item) => {
+function sarifFixMessage(fixedVersion: Advisory['fixedVersion'], fixedVersions: Advisory['fixedVersions']) {
+  if (fixedVersions) {
+    return `Fixed versions: ${fixedVersions.join(', ')}.`;
+  }
+
+  return fixedVersion === null ? 'No fixed version reported.' : `Fixed version: ${fixedVersion}.`;
+}
+
+type SarifRule = { id: string; shortDescription: { text: string }; helpUri?: string };
+
+function sarifAdvisories(
+  findings: GitHubSourceReport['vulnerabilities']['findings'],
+  rules: Map<string, SarifRule>,
+) {
+  return findings.flatMap((item) => {
     const reference = githubAdvisoryReference(item.id);
 
     if (!reference) {
@@ -206,11 +232,7 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
       helpUri: reference.url,
     });
     const { packageName, installedVersion, fixedVersion, fixedVersions, severity } = item;
-    const fix = fixedVersions
-      ? `Fixed versions: ${fixedVersions.join(', ')}.`
-      : fixedVersion === null
-        ? 'No fixed version reported.'
-        : `Fixed version: ${fixedVersion}.`;
+    const fix = sarifFixMessage(fixedVersion, fixedVersions);
 
     return [
       {
@@ -229,25 +251,39 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
       },
     ];
   });
+}
 
+function sarifStaticFindings(
+  report: GitHubSourceReport,
+  check: GitHubStaticCheck,
+  rules: Map<string, SarifRule>,
+) {
+  return report[check].findings.map((item) => {
+    const rule = githubStaticRule(check, item.ruleId);
+    const message = { text: rule.description };
+    rules.set(rule.id, { id: rule.id, shortDescription: message });
+    const fileReference = check === 'configuration' ? githubStaticFileReference(item.path) : null;
+
+    return {
+      ruleId: rule.id,
+      level: 'warning',
+      message,
+      properties: {
+        check,
+        locationRedacted: true,
+        ...(fileReference === null ? {} : { fileReference, line: item.line }),
+      },
+    };
+  });
+}
+
+export function buildGitHubSarif(report: GitHubSourceReport) {
+  const { repositoryUrl, sha } = gitHubReportCommitIdentity(report.commitUrl);
+  const { vulnerabilities, secrets, configuration } = report;
+  const rules = new Map<string, SarifRule>();
+  const advisories = sarifAdvisories(vulnerabilities.findings, rules);
   const staticFindings = (['secrets', 'configuration'] as const).flatMap((check) =>
-    report[check].findings.map((item) => {
-      const rule = githubStaticRule(check, item.ruleId);
-      const message = { text: rule.description };
-      rules.set(rule.id, { id: rule.id, shortDescription: message });
-      const fileReference = check === 'configuration' ? githubStaticFileReference(item.path) : null;
-
-      return {
-        ruleId: rule.id,
-        level: 'warning',
-        message,
-        properties: {
-          check,
-          locationRedacted: true,
-          ...(fileReference === null ? {} : { fileReference, line: item.line }),
-        },
-      };
-    }),
+    sarifStaticFindings(report, check, rules),
   );
 
   return {
@@ -262,9 +298,7 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
           commitUrl: report.commitUrl,
           archiveSha256: report.archiveSha256,
           checkedAt: report.checkedAt,
-          trackedFiles: report.trackedFiles,
-          inspectedFiles: report.inspectedFiles,
-          omittedFiles: report.omittedFiles,
+          ...archiveCounts(report),
           partialEvidence: githubReportCoverage(report).findingsPartial,
           coverage: {
             vulnerabilities: { outcome: vulnerabilities.outcome, dbUpdatedAt: vulnerabilities.dbUpdatedAt },

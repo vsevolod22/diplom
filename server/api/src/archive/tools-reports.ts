@@ -310,9 +310,7 @@ export function syftReport(result: Execution): ToolOutput {
   const artifacts = array(report.artifacts);
   const { packages, omitted } = syftInventory(artifacts);
   const empty = !artifacts.length;
-  const summary = omitted
-    ? 'Часть записей скрыта или превышает лимит.'
-    : 'Инвентаризация пакетов завершена.';
+  const summary = omitted ? 'Часть записей скрыта или превышает лимит.' : 'Инвентаризация пакетов завершена.';
 
   return {
     checks: [

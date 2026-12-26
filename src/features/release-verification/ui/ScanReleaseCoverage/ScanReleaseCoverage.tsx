@@ -58,13 +58,40 @@ function coverageSummary(rows: ReturnType<typeof releaseCoverageResults>) {
     .join(' · ');
 }
 
-function withSharedNote(row: ReturnType<typeof releaseCoverageResults>[number]) {
+function renderCoverageRow(row: ReturnType<typeof releaseCoverageResults>[number]) {
   const sharedNote =
     row.checks.length > 1 && row.checks.every(({ note }) => note === row.checks[0].note)
       ? row.checks[0].note
       : undefined;
 
-  return { ...row, sharedNote };
+  return (
+    <section key={row.line} aria-label={`Сервис ${row.service}, строка ${row.line}`}>
+      <h3>{row.service}</h3>
+      <p>
+        <code>{row.image}</code> · <code>{row.platform}</code>
+      </p>
+      {sharedNote ? <p>{sharedNote}</p> : null}
+      <dl>
+        {row.checks.map(({ check, kind, note, source }) => (
+          <div key={check} data-outcome={kind}>
+            <dt>{coverageCheckLabels[check]}</dt>
+            <dd>
+              <strong>{labels[kind]}</strong>
+              {note && !sharedNote ? ` — ${note}` : null}
+              {source ? (
+                <WorkbenchLink
+                  to={`/scans/${encodeURIComponent(source.scanId)}`}
+                  aria-label={`Отчёт: ${stateLabels[source.state]} — ${row.service}, ${coverageCheckLabels[check]}, ${source.platform}, ${source.scanId}`}
+                >
+                  Отчёт: {stateLabels[source.state]}
+                </WorkbenchLink>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 export function ScanReleaseCoverage({ scans, complete, transport, scope }: CoverageProps) {
@@ -278,34 +305,7 @@ export function ScanReleaseCoverage({ scans, complete, transport, scope }: Cover
       {results ? (
         <section aria-label="Охват сервисов релиза" className="scan-release-coverage__results">
           {!complete ? <p>История неполная.</p> : null}
-          {results.map(withSharedNote).map((row) => (
-            <section key={row.line} aria-label={`Сервис ${row.service}, строка ${row.line}`}>
-              <h3>{row.service}</h3>
-              <p>
-                <code>{row.image}</code> · <code>{row.platform}</code>
-              </p>
-              {row.sharedNote ? <p>{row.sharedNote}</p> : null}
-              <dl>
-                {row.checks.map(({ check, kind, note, source }) => (
-                  <div key={check} data-outcome={kind}>
-                    <dt>{coverageCheckLabels[check]}</dt>
-                    <dd>
-                      <strong>{labels[kind]}</strong>
-                      {note && !row.sharedNote ? ` — ${note}` : null}
-                      {source ? (
-                        <WorkbenchLink
-                          to={`/scans/${encodeURIComponent(source.scanId)}`}
-                          aria-label={`Отчёт: ${stateLabels[source.state]} — ${row.service}, ${coverageCheckLabels[check]}, ${source.platform}, ${source.scanId}`}
-                        >
-                          Отчёт: {stateLabels[source.state]}
-                        </WorkbenchLink>
-                      ) : null}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
+          {results.map(renderCoverageRow)}
         </section>
       ) : null}
     </details>

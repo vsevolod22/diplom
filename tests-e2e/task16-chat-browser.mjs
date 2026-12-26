@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import net from 'node:net';
+import { chatBrowserSources } from './chat-browser-sources.mjs';
 
 // Real source-transformed React/CSS in Chromium; synthetic loopback HTTP, never LIVE/backend/provider.
 const expect = baseExpect.configure({ timeout: 10000 });
@@ -169,6 +170,7 @@ let server,
   timeoutTriggered = false;
 const started = performance.now();
 const productionPaths = [
+  ...chatBrowserSources,
   'src/pages/scans/ScanDetailPage.tsx',
   'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
   'src/features/scans/report/ui/CursorReportPager/CursorReportPager.tsx',

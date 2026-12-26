@@ -63,6 +63,12 @@ function authorized(session: Session): boolean {
   );
 }
 
+function intentToRestore(): PendingCreateIntent | undefined {
+  const latest = [...intents.values()].reverse();
+
+  return latest.find(isUnconfirmedCreate) ?? latest[0];
+}
+
 export function readPendingCreateIntent(
   session: Session,
   match?: Pick<PendingCreateIntent, 'target' | 'checks'>,
@@ -71,10 +77,19 @@ export function readPendingCreateIntent(
     return null;
   }
 
-  const latest = [...intents.values()].reverse();
-  const intent = match ? intents.get(identity(match)) : (latest.find(isUnconfirmedCreate) ?? latest[0]);
+  const intent = match ? intents.get(identity(match)) : intentToRestore();
 
   return intent ? { ...intent } : null;
+}
+
+function hasCanonicalChecks(checks: string): boolean {
+  if (!checks) {
+    return false;
+  }
+
+  const selected = checks.split(',');
+
+  return scanChecks.filter((check) => selected.includes(check)).join(',') === checks;
 }
 
 export function rememberPendingCreateIntent(session: Session, intent: PendingCreateIntent): boolean {
@@ -84,8 +99,7 @@ export function rememberPendingCreateIntent(session: Session, intent: PendingCre
     intent.target.length > 1024 ||
     !intent.key ||
     intent.key.length > 128 ||
-    !intent.checks ||
-    scanChecks.filter((check) => intent.checks.split(',').includes(check)).join(',') !== intent.checks
+    !hasCanonicalChecks(intent.checks)
   ) {
     return false;
   }

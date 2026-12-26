@@ -151,9 +151,16 @@ def scenario(evidence_path):
     )
     source_paths = backend_paths + [
         'src/shared/api/scans/scanTransport.ts',
+        'src/shared/api/scans/scanCheckContract.ts',
+        'src/shared/api/scans/scanStatusContract.ts',
+        'src/shared/api/scans/scanResultsContract.ts',
+        'src/shared/api/scans/scanVulnContract.ts',
         'src/shared/api/scans/vulnAdvisory.ts',
         'src/features/scans/report/ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx',
         'src/pages/scans/ScanDetailPage.tsx',
+        'src/pages/scans/detail/ScanReportTabs/ScanReportTabs.tsx',
+        'src/pages/scans/detail/scanDetailPresentation.ts',
+        'src/pages/scans/detail/useFindingsCategory.ts',
         'src/pages/scans/ScanCreatePage.tsx',
         'server/deploy/compose.stand.yaml',
         'server/deploy/compose.stand.vuln.local.yaml',

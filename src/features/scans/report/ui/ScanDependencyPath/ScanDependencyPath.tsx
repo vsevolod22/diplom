@@ -36,6 +36,7 @@ const reasons = {
 };
 
 type Props = { source: ScanDependencyPathSource; target: ComponentIdentity; rowLabel?: string };
+type DisclosureView = 'closed' | 'open' | 'cached';
 type Detour = {
   graph: PreparedGraph;
   selected: number;
@@ -55,7 +56,7 @@ export function ScanDependencyPath(props: Props) {
 
 function DependencyDisclosure({ source, target, rowLabel }: Props) {
   const client = useQueryClient();
-  const [view, setView] = useState<'closed' | 'open' | 'cached'>('closed');
+  const [view, setView] = useState<DisclosureView>('closed');
   // The animated region unmounts its contents. Keep the choice on the keyed report row.
   const [detour, setDetour] = useState<Detour | null>(null);
   const open = view === 'open';
@@ -71,21 +72,22 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
         aria-controls={panel}
         aria-expanded={open}
         onClick={(event) => {
+          // Unsubscribe this row only: other rows can share the same graph read.
+          if (open) {
+            setView(client.getQueryState(source.queryKey)?.status === 'success' ? 'cached' : 'closed');
+
+            return;
+          }
+
           if (
-            !open &&
-            (!source.isCurrent() ||
-              event.currentTarget.matches(':disabled') ||
-              event.currentTarget.closest('[hidden], [inert]'))
+            !source.isCurrent() ||
+            event.currentTarget.matches(':disabled') ||
+            event.currentTarget.closest('[hidden], [inert]')
           ) {
             return;
           }
 
-          // Unsubscribe this row only: other rows can share the same graph read.
-          if (open) {
-            setView(client.getQueryState(source.queryKey)?.status === 'success' ? 'cached' : 'closed');
-          } else {
-            setView('open');
-          }
+          setView('open');
         }}
       >
         <ChevronDown size={16} aria-hidden="true" />
@@ -98,7 +100,7 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
   );
 }
 
-function useDependencyGraph(source: ScanDependencyPathSource, view: 'closed' | 'open' | 'cached') {
+function useDependencyGraph(source: ScanDependencyPathSource, view: DisclosureView) {
   return useQuery({
     queryKey: source.queryKey,
     enabled: view === 'open',
@@ -128,28 +130,41 @@ function useDependencyGraph(source: ScanDependencyPathSource, view: 'closed' | '
   });
 }
 
+type GraphQuery = ReturnType<typeof useDependencyGraph>;
+
+function dependencyMessage(query: GraphQuery, path: ReturnType<typeof findDependencyPath> | null) {
+  if (query.isPending) {
+    return 'Загружаем граф зависимостей…';
+  }
+
+  if (query.isError) {
+    return 'Не удалось загрузить граф. Закройте и снова откройте путь, чтобы повторить.';
+  }
+
+  if (typeof query.data === 'string') {
+    return reasons[query.data];
+  }
+
+  if (typeof path === 'string') {
+    return reasons[path];
+  }
+
+  return 'Один кратчайший путь по SBOM. Связи могут обозначать состав образа или зависимости пакетов.';
+}
+
 function DependencyResult({
   target,
   query,
   detour,
   onDetour,
-}: Pick<Props, 'target'> & DetourProps & { query: ReturnType<typeof useDependencyGraph> }) {
+}: Pick<Props, 'target'> & DetourProps & { query: GraphQuery }) {
   const graph = query.isSuccess && typeof query.data !== 'string' ? query.data : null;
   const path = graph ? findDependencyPath(graph, target) : null;
   const chain = Array.isArray(path) ? path : null;
-  const message = query.isPending
-    ? 'Загружаем граф зависимостей…'
-    : query.isError
-      ? 'Не удалось загрузить граф. Закройте и снова откройте путь, чтобы повторить.'
-      : typeof query.data === 'string'
-        ? reasons[query.data]
-        : typeof path === 'string'
-          ? reasons[path]
-          : 'Один кратчайший путь по SBOM. Связи могут обозначать состав образа или зависимости пакетов.';
 
   return (
     <div className="scan-dependency-path__result">
-      <p role="status">{message}</p>
+      <p role="status">{dependencyMessage(query, path)}</p>
       {graph && chain ? (
         <>
           <DependencyChain data={graph.data} chain={chain} label="Подтверждённый путь зависимостей" />
