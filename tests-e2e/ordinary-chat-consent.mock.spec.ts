@@ -316,6 +316,14 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
     const send = chat.getByRole('button', { name: 'Отправить вопрос', exact: true });
     const draft = chat.getByRole('textbox', { name: 'Вопрос чату', exact: true });
     const form = chat.getByRole('form', { name: 'Отправка вопроса по отчёту' });
+    const expectLockedDraft = async () => {
+      // BlockNote retains its document and undo stack while the question is shown in the thread.
+      const locked = form.locator('[data-sending] [role="textbox"][aria-label="Вопрос чату"]');
+      await expect(draft).toHaveCount(0);
+      await expect(locked).toHaveCSS('visibility', 'hidden');
+      await expect(locked).toHaveAttribute('aria-disabled', 'true');
+      await expect(locked).toHaveText(question);
+    };
 
     await page.goto(reportPath);
     await expect(page).toHaveURL(`${origin}${reportPath}`);
@@ -432,19 +440,23 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
       await expect(typingDots.first()).toHaveCSS('animation-name', 'none');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await expect(typingDots.first()).not.toHaveCSS('animation-name', 'none');
-      await expect(draft).toHaveText('');
+      await expectLockedDraft();
       await expect(send).toBeDisabled();
       expect(chatPosts).toHaveLength(1);
     } finally {
       holdReadiness = undefined;
       preflight.resolve();
     }
-    const errorToast = page.locator(
+    const errorToasts = page.locator(
       '[data-sonner-toast][data-type="error"][data-removed="false"] [data-title]',
     );
-    await expect(errorToast).toHaveText('Согласие изменилось. Вопрос не отправлен.');
-    const inlineError = chat.getByRole('status', { name: 'Ошибка отправки вопроса' });
-    await expect(inlineError).toHaveText('Согласие изменилось. Вопрос не отправлен.');
+    const expectSendError = async (message: string) => {
+      const notice = errorToasts.filter({ hasText: message });
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveText(message);
+      await expect(chat.getByText(message, { exact: true })).toHaveCount(0);
+    };
+    await expectSendError('Согласие изменилось. Вопрос не отправлен.');
     await expect(outgoing).toHaveCount(0);
     await expect(draft).toHaveText(question);
     await expect(send).toBeEnabled();
@@ -472,7 +484,7 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
       });
       expect(order).toBe(true);
       await expect(form.locator('#scan-chat-connection')).toHaveText('');
-      await expect(draft).toHaveText('');
+      await expectLockedDraft();
       await expect(send).toBeDisabled();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect(typingDots.first()).toHaveCSS('animation-name', 'none');
@@ -480,7 +492,7 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
       holdPost = undefined;
       dispatched.resolve();
     }
-    await expect(inlineError).toHaveText('Нужно подтвердить согласие заново.');
+    await expectSendError('Нужно подтвердить согласие заново.');
     await expect(chat.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
     await expect(outgoing).toHaveCount(0);
     await expect(draft).toHaveText(question);

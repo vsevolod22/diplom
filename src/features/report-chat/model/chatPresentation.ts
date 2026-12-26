@@ -1,3 +1,4 @@
+import type { ReportPreferencesSyncStatus } from '@/shared/api/preferences/reportPreferences';
 import { ChatError } from '@/shared/api/scans/llmChatClient';
 import {
   validChatQuestion,
@@ -219,6 +220,24 @@ export function formatChatProviderRetention(retention: ChatDisclosure['retention
   return 'Запрет обучения заявлен, но хранение возможно.';
 }
 
+function readinessMessage(readiness: ChatReadiness | null) {
+  return readiness?.blockers.length
+    ? readinessMessages[readiness.blockers[0]]
+    : 'Не удалось проверить готовность чата. Обновите историю позже.';
+}
+
+type PresentationInput = {
+  snapshot: ChatSnapshot | null;
+  question: string;
+  visibleText?: string;
+  decision: string;
+  pending: boolean;
+  operation: ChatOperation;
+  publicReport: boolean;
+  readiness: ChatReadiness | null;
+  message: string;
+};
+
 // Display projections only. Live authority and mutation guards stay in the controller.
 export function chatPresentation({
   snapshot,
@@ -230,23 +249,14 @@ export function chatPresentation({
   publicReport,
   readiness,
   message,
-}: {
-  snapshot: ChatSnapshot | null;
-  question: string;
-  visibleText?: string;
-  decision: string;
-  pending: boolean;
-  operation: ChatOperation;
-  publicReport: boolean;
-  readiness: ChatReadiness | null;
-  message: string;
-}) {
+}: PresentationInput) {
   const context = snapshot?.context;
   const questionFeedback = scanChatInputFeedback(question, visibleText);
   const decisionFeedback = scanChatInputFeedback(decision);
   const questionInvalid = question.length > 0 && !validChatQuestion(question);
   const decisionInvalid = decision.length > 0 && !validChatText(decision);
-  const needsReadiness = publicReport || isPaidDisclosure(context?.disclosure);
+  const paid = isPaidDisclosure(context?.disclosure);
+  const needsReadiness = publicReport || paid;
   const generationAllowed = !!context?.enabled && (!needsReadiness || readiness?.localReady === true);
   const connection = pending
     ? operation === 'read'
@@ -258,21 +268,15 @@ export function chatPresentation({
       ? context?.pending
         ? ''
         : needsReadiness && !readiness?.localReady
-          ? readiness?.blockers.length
-            ? readinessMessages[readiness.blockers[0]]
-            : 'Не удалось проверить готовность чата. Обновите историю позже.'
+          ? readinessMessage(readiness)
           : context?.enabled
             ? ''
             : 'Новые ответы отключены. История доступна.'
       : message
         ? ''
         : 'Не удалось подключить чат. Обновите историю.';
-  const paid = isPaidDisclosure(context?.disclosure);
-  const sendLabel = paid
-    ? 'Отправить вопрос'
-    : context?.disclosure?.provider === 'OpenRouter'
-      ? 'Отправить вопрос'
-      : 'Отправка недоступна';
+  const sendLabel =
+    paid || context?.disclosure?.provider === 'OpenRouter' ? 'Отправить вопрос' : 'Отправка недоступна';
 
   return {
     context,
@@ -286,4 +290,38 @@ export function chatPresentation({
     paid,
     sendLabel,
   };
+}
+
+type ScanPresentationInput = PresentationInput & {
+  preferencesRefreshNeeded: boolean;
+  preferencesSync: ReportPreferencesSyncStatus;
+  legacyBlocked: boolean;
+};
+
+export function scanChatPresentation(input: ScanPresentationInput) {
+  const presentation = chatPresentation(input);
+  const { snapshot, pending, readiness, preferencesRefreshNeeded, preferencesSync, legacyBlocked } = input;
+  const { context } = presentation;
+  const needsReadiness = presentation.needsReadiness || context?.requiresSavedConsent === true;
+  const generationAllowed =
+    !!snapshot?.sources.length &&
+    !legacyBlocked &&
+    presentation.generationAllowed &&
+    (!needsReadiness || readiness?.localReady === true);
+  let connection = presentation.connection;
+
+  if (preferencesRefreshNeeded && !pending) {
+    connection = preferencesSync === 'error' ? 'Настройки отчёта недоступны.' : 'Проверяем настройки отчёта…';
+  } else if (
+    !connection &&
+    !pending &&
+    !context?.pending &&
+    needsReadiness &&
+    !readiness?.localReady &&
+    context?.enabled
+  ) {
+    connection = readinessMessage(readiness);
+  }
+
+  return { ...presentation, needsReadiness, generationAllowed, connection };
 }

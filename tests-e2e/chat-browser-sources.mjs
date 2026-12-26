@@ -22,6 +22,8 @@ export const chatModelSources = Object.freeze([
   'src/features/report-chat/model/useScanChat.ts',
   'src/features/report-chat/model/useScanChatConsent.ts',
   'src/features/report-chat/model/useScanChatDraft.ts',
+  'src/features/report-chat/model/chatPresentation.ts',
+  'src/features/report-chat/model/scanChatRequest.ts',
   'src/features/report-chat/model/scanChatSend.ts',
   'src/features/report-chat/model/scanChatSync.ts',
   'src/shared/api/scans/reportDeadline.ts',

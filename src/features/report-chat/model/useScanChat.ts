@@ -7,7 +7,6 @@ import {
   useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
 import { reportPreferencesCurrent } from '@/shared/api/scans/reportAutomation';
-import { startReportDeadline } from '@/shared/api/scans/reportDeadline';
 import { ChatError, createChatClient, type ChatClient } from '@/shared/api/scans/llmChatClient';
 import { validChatQuestion, validChatText, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
@@ -16,8 +15,7 @@ import { useChatDraftPersistence, useScanChatDraft } from './useScanChatDraft';
 import { createChatHistoryReader, type VerifiedChatSources } from './chatHistoryReader';
 import {
   chatErrorMessage,
-  chatPresentation,
-  readinessMessages,
+  scanChatPresentation,
   type ChatOperation,
   type ChatRequestPhase,
 } from './chatPresentation';
@@ -25,9 +23,10 @@ import type { ChatSnapshot } from './chatSnapshot';
 import { chatSubmissionBlocker } from './chatSubmission';
 import { createChatTransitions, type ChatFeedback, type HistoryRefresh } from './chatTransitions';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
+import { createChatRequest, type ChatRequest } from './scanChatRequest';
 import type { SubmittedChat } from './scanChatRecovery';
 import { prepareQuestionSend } from './scanChatSend';
-import { prepareDecisionSave, synchronizeChat, type ChatAction } from './scanChatSync';
+import { prepareDecisionSave, synchronizeChat } from './scanChatSync';
 import { useScanChatConsent } from './useScanChatConsent';
 
 type ScanChatOptions = {
@@ -41,8 +40,6 @@ type ScanChatOptions = {
   // current finding cited by history.
   loadSources?: (signal: AbortSignal) => Promise<SummarySource[]>;
 };
-
-type ChatRequest = { controller: AbortController; kind: ChatOperation; sentMutationId?: string };
 
 // The caller must remain inside the session/report-keyed ChatScope.
 export function useScanChat({
@@ -107,6 +104,19 @@ export function useScanChat({
   const history = createChatHistoryReader({ ...session, transport, loadSources, verifiedSources });
   const { publicReport } = history;
   const sync = { history, transitions, setReadiness, submittedChat };
+  const { operate, invalidate, recordSubmission } = createChatRequest(
+    {
+      request,
+      generation,
+      verifiedSources,
+      current,
+      invalidateConsent: consent.invalidate,
+      setOperation,
+      setPending,
+      setOutgoing,
+    },
+    sync,
+  );
 
   // The preloaded dialog has no scroll range while hidden. Follow the newest
   // turn on reveal unless the reader has scrolled back to an earlier answer.
@@ -117,51 +127,6 @@ export function useScanChat({
       content.scrollTop = content.scrollHeight;
     }
   }, [visible, snapshot?.history.revision, pending, outgoing?.phase]);
-
-  function invalidate() {
-    consent.invalidate();
-    generation.current++;
-    verifiedSources.current = null;
-    request.current?.controller.abort();
-    request.current = null;
-  }
-
-  async function operate(kind: ChatOperation, timeoutMs: number, action: ChatAction) {
-    if (request.current || !current()) {
-      return;
-    }
-
-    const controller = new AbortController();
-    request.current = { controller, kind };
-    const version = ++generation.current;
-    setOperation(kind);
-    setPending(true);
-    setOutgoing(null);
-    const deadline = startReportDeadline(controller, timeoutMs, (code) => new ChatError(code));
-    const live = () => generation.current === version && !controller.signal.aborted && current();
-    // The guarded publish callback also fences injected clients that ignore AbortSignal.
-    const publish = (value: () => void) => {
-      if (live()) {
-        value();
-      }
-    };
-    try {
-      await deadline.wait(action(controller.signal, publish));
-    } catch (error) {
-      if (generation.current === version && current()) {
-        transitions.failed(kind, error, request.current?.sentMutationId);
-      }
-    } finally {
-      deadline.clear();
-      controller.abort();
-
-      if (generation.current === version) {
-        request.current = null;
-        setOutgoing(null);
-        setPending(false);
-      }
-    }
-  }
 
   function refresh(mode: HistoryRefresh = 'reload') {
     if (request.current || !current()) {
@@ -177,7 +142,7 @@ export function useScanChat({
     }
 
     consent.recheck();
-    void operate('read', 45_000, synchronizeChat(sync, snapshot, mode));
+    void operate('read', synchronizeChat(sync, snapshot, mode));
   }
 
   useEffect(() => {
@@ -260,13 +225,6 @@ export function useScanChat({
     setConsentDialogOpen(false);
   }
 
-  function recordSubmission(signal: AbortSignal, attempt: SubmittedChat) {
-    if (request.current?.controller.signal === signal) {
-      request.current.sentMutationId = attempt.mutationId;
-      submittedChat.current = attempt;
-    }
-  }
-
   function mutate(kind: 'chat' | 'decision') {
     const accepted = snapshot;
 
@@ -289,7 +247,7 @@ export function useScanChat({
 
       setFeedback(null);
       followLatest.current = true;
-      void operate('decision', 45_000, prepareDecisionSave(session, sync, accepted, value, selectedIds));
+      void operate('decision', prepareDecisionSave(session, sync, accepted, value, selectedIds));
 
       return;
     }
@@ -331,7 +289,7 @@ export function useScanChat({
       onSubmitted: recordSubmission,
     });
     followLatest.current = true;
-    void operate('chat', 120_000, send);
+    void operate('chat', send);
   }
 
   function confirmConsentAndSend() {
@@ -351,7 +309,7 @@ export function useScanChat({
     submitQuestion(snapshot, true);
   }
 
-  const presentation = chatPresentation({
+  const presentation = scanChatPresentation({
     snapshot,
     question,
     visibleText,
@@ -361,26 +319,11 @@ export function useScanChat({
     publicReport,
     readiness,
     message: feedback?.message ?? '',
+    preferencesRefreshNeeded,
+    preferencesSync,
+    legacyBlocked,
   });
   const available = !!snapshot && !pending && !context?.pending && current();
-  const requiresSavedConsent = context?.requiresSavedConsent === true;
-  const needsReadiness = presentation.needsReadiness || requiresSavedConsent;
-  const generationAllowed =
-    !!snapshot?.sources.length &&
-    !legacyBlocked &&
-    presentation.generationAllowed &&
-    (!needsReadiness || readiness?.localReady === true);
-  const connection =
-    preferencesRefreshNeeded && !pending
-      ? preferencesSync === 'error'
-        ? 'Настройки отчёта недоступны.'
-        : 'Проверяем настройки отчёта…'
-      : presentation.connection ||
-        (!pending && !context?.pending && needsReadiness && !readiness?.localReady && context?.enabled
-          ? readiness?.blockers.length
-            ? readinessMessages[readiness.blockers[0]]
-            : 'Не удалось проверить готовность чата. Обновите историю позже.'
-          : '');
   const outgoingQuestion =
     pending &&
     operation === 'chat' &&
@@ -393,9 +336,6 @@ export function useScanChat({
 
   return {
     ...presentation,
-    needsReadiness,
-    generationAllowed,
-    connection,
     status,
     snapshot,
     readiness,
