@@ -488,6 +488,11 @@ test('LOCAL module metadata is additive runtime DI, retaining every LOCAL servic
     }
     imports[statement.moduleSpecifier.text] = values;
   }
+  const { AuthModule } = apiRequire('./src/auth/auth.module.ts');
+  const { LlmQuotaRuntime } = apiRequire('./src/llm/quota-runtime.ts');
+  imports['../auth/auth.module.js'] = { AuthModule };
+  const anchor = {};
+  imports['../worker/vuln-db-trust.js'].localDbTrustAnchorFromEnv = () => anchor;
   const { NginxLocalModule } = memoryModule(file, imports);
   const names = (key) => Reflect.getMetadata(key, NginxLocalModule).map((value) => value.name);
   assert.deepEqual(Array.from(names('imports')), [
@@ -503,16 +508,17 @@ test('LOCAL module metadata is additive runtime DI, retaining every LOCAL servic
     'LlmController',
   ]);
   const providers = Reflect.getMetadata('providers', NginxLocalModule);
+  assert.ok(Reflect.getMetadata('imports', NginxLocalModule).includes(AuthModule));
+  const quotaProviders = (module) =>
+    Reflect.getMetadata('providers', module).filter(
+      (provider) => (provider.provide ?? provider).name === LlmQuotaRuntime.name,
+    );
+  assert.deepEqual(quotaProviders(AuthModule), [LlmQuotaRuntime]);
+  assert.ok(Reflect.getMetadata('exports', AuthModule).includes(LlmQuotaRuntime));
+  assert.equal(quotaProviders(NginxLocalModule).length, 0);
   assert.deepEqual(
     Array.from(providers.slice(0, -1), (token) => token.name),
-    [
-      'BrowserIdentity',
-      'ReportReader',
-      'LlmRuntime',
-      'LlmService',
-      'LlmQuotaRuntime',
-      'llmExceptionProvider',
-    ],
+    ['BrowserIdentity', 'ReportReader', 'LlmRuntime', 'LlmService', 'llmExceptionProvider'],
   );
   const local = providers.at(-1);
   assert.equal(local.provide, tokens.ScansService);
@@ -521,7 +527,7 @@ test('LOCAL module metadata is additive runtime DI, retaining every LOCAL servic
     resolver = {};
   const service = local.useFactory(ledger, resolver);
   assert.equal(service.constructor, tokens.NginxLocalScansService);
-  assert.deepEqual(service.args, [ledger, resolver]);
+  assert.deepEqual(service.args, [ledger, resolver, anchor]);
 });
 
 test('mixed-case/query/trailing/encoded protected paths never escape into ordinary JSON', async () => {
