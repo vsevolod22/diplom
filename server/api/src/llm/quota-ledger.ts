@@ -7,13 +7,13 @@ import {
   checkedOpenAiQuotaContext,
   checkedOpenAiQuotaUsage,
   type OpenAiQuotaContext,
-} from './openai-accounting.js';
+} from './openai-quota-context.js';
 import type { OpenAiUsage } from './openai-usage.js';
 import {
   checkedModuleApiQuotaContext,
   checkedModuleApiQuotaUsage,
   type ModuleApiQuotaContext,
-} from './moduleapi-accounting.js';
+} from './moduleapi-quota-context.js';
 import type { ModuleApiUsage } from './moduleapi-usage.js';
 import {
   DAY,

@@ -8,15 +8,18 @@ import { ModuleApiRuntimeResolver, OpenAiRuntimeResolver } from '../provider-run
 import { ModuleApiProvider } from '../moduleapi-provider.js';
 import { OpenAiProvider } from '../openai-provider.js';
 import {
+  bindModuleApiAccounting,
   checkedModuleApiQuotaContext,
   createModuleApiAccountingPolicy,
   createModuleApiQuotaContext,
 } from '../moduleapi-accounting.js';
 import {
+  bindOpenAiAccounting,
   checkedOpenAiQuotaContext,
   createOpenAiAccountingPolicy,
   createOpenAiQuotaContext,
 } from '../openai-accounting.js';
+import { QuotaLedger } from '../quota-ledger.js';
 import { quotaPolicyFromEnvironment } from '../quota-policy.js';
 import {
   checkedModuleApiPrepared,
@@ -142,7 +145,7 @@ test('pre-abort leaves a request unused while a refused reservation consumes exa
   }
 });
 
-test('legacy and explicit accounting versions preserve their serialized fields and separate authorities', () => {
+function accountingContexts() {
   const legacy = makeOpenAiPolicy();
   const quota = quotaPolicyFromEnvironment({
     ...quotaEnv,
@@ -169,12 +172,6 @@ test('legacy and explicit accounting versions preserve their serialized fields a
   const first = createOpenAiAccountingPolicy(settings, legacy, quota);
   const second = createModuleApiAccountingPolicy(explicit, gateway, moduleApiBackendQuota);
   assert.ok(first && second);
-  const version = (contract: string, fields: object) =>
-    createHash('sha256')
-      .update(JSON.stringify({ contract, ...fields }))
-      .digest('hex');
-  assert.equal(first.version, version('openai-quota-estimate-v1', settings));
-  assert.equal(second.version, version('moduleapi-quota-estimate-v1', explicit));
   const binding = {
     subject: 'offline',
     scanId: openAiReport.scanId,
@@ -194,6 +191,18 @@ test('legacy and explicit accounting versions preserve their serialized fields a
     gateway,
     second,
   );
+
+  return { legacy, settings, explicit, first, second, original, proxied };
+}
+
+test('legacy and explicit accounting versions preserve their serialized fields and separate authorities', () => {
+  const { legacy, settings, explicit, first, second, original, proxied } = accountingContexts();
+  const version = (contract: string, fields: object) =>
+    createHash('sha256')
+      .update(JSON.stringify({ contract, ...fields }))
+      .digest('hex');
+  assert.equal(first.version, version('openai-quota-estimate-v1', settings));
+  assert.equal(second.version, version('moduleapi-quota-estimate-v1', explicit));
   assert.equal(Object.hasOwn(original.accounting, 'monetaryLimit'), false);
   assert.equal(proxied.accounting.monetaryLimit, 'uncapped');
   assert.equal(checkedOpenAiQuotaContext(original).provider, legacy);
@@ -207,6 +216,44 @@ test('legacy and explicit accounting versions preserve their serialized fields a
     () => checkedOpenAiQuotaContext(proxied as unknown as typeof original),
     ServiceUnavailableException,
   );
+});
+
+test('copied or foreign contexts and mismatched requests cannot reach either quota ledger adapter', () => {
+  const { original, proxied } = accountingContexts();
+  const ledger = new Proxy(QuotaLedger.prototype, {
+    get: () => assert.fail('an unverified binding must not touch the ledger'),
+  });
+  const refused = (error: unknown) =>
+    error instanceof ServiceUnavailableException &&
+    (error.getResponse() as { errorCode?: string }).errorCode === 'LLM_QUOTA_UNAVAILABLE';
+  for (const context of [{ ...original }, proxied as unknown as typeof original]) {
+    assert.throws(() => bindOpenAiAccounting(ledger, 'id', context), refused);
+  }
+  for (const context of [{ ...proxied }, original as unknown as typeof proxied]) {
+    assert.throws(() => bindModuleApiAccounting(ledger, 'id', context), refused);
+  }
+  const forbidden = () => assert.fail('dispatch must not begin');
+  for (const [bridge, context] of [
+    [bindOpenAiAccounting(ledger, 'id', original), original],
+    [bindModuleApiAccounting(ledger, 'id', proxied), proxied],
+  ] as const) {
+    const binding = {
+      operation: context.accounting.operation,
+      policyVersion: context.binding.policyVersion,
+      requestHash: context.binding.requestHash,
+      reserve: context.reserve,
+    };
+    for (const mismatch of [
+      { ...binding, operation: 'summary' as const },
+      { ...binding, policyVersion: 'stale' },
+      { ...binding, requestHash: 'different' },
+      { ...binding, reserve: { ...binding.reserve, input: binding.reserve.input + 1 } },
+    ]) {
+      assert.equal(bridge.accounting.assertReserved(mismatch), false);
+      assert.equal(bridge.dispatch(mismatch), false);
+      assert.equal(bridge.dispatchGuarded(mismatch, forbidden, forbidden), false);
+    }
+  }
 });
 
 test('matching rates and reserves preserve provider-specific receipts and reject relabelled observations', () => {

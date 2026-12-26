@@ -198,39 +198,23 @@ export function createAccountingRegistry<P extends Policy, const T extends Terms
     return accepted;
   }
 
-  function bind<Usage>(context: Context, actions: LedgerActions<Usage>): BoundReservation<Usage> {
+  // Only an original context can create a matcher. The adapter keeps the actual
+  // ledger calls private and binds them to the same context and reservation ID.
+  function checkedBinding(context: Context) {
     checkContext(context);
-    const matches = (binding: PaidBinding) =>
+
+    return (binding: PaidBinding) =>
       binding.operation === context.accounting.operation &&
       binding.policyVersion === context.binding.policyVersion &&
       binding.requestHash === context.binding.requestHash &&
       sameVector(binding.reserve, context.reserve);
-    const accounting: PaidAccounting<Usage> = Object.freeze({
-      assertReserved: (binding) => matches(binding) && actions.assertReserved(),
-      observe: (binding, usage) => matches(binding) && actions.observe(usage),
-    });
-
-    return Object.freeze({
-      accounting,
-      dispatch: (binding) => matches(binding) && actions.dispatch(),
-      dispatchGuarded: (binding, beforeSend, send) =>
-        matches(binding) && actions.dispatchGuarded(beforeSend, send),
-      release: () => actions.release(),
-    });
   }
 
-  return { approve, createContext, checkContext, bind };
+  return { approve, createContext, checkContext, checkedBinding };
 }
 
 // The ledger commits dispatch before the final synchronous check and send.
 // Only rejection before entering send can compensate that dispatch.
-type LedgerActions<Usage> = {
-  assertReserved(): boolean;
-  observe(usage: Usage): boolean;
-  dispatch(): boolean;
-  dispatchGuarded(beforeSend: () => void, send: () => void): boolean;
-  release(): boolean;
-};
 export type BoundReservation<Usage> = Readonly<{
   accounting: PaidAccounting<Usage>;
   dispatch: (binding: PaidBinding) => boolean;

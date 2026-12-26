@@ -1,6 +1,6 @@
-import type { ModuleApiQuotaContext } from './moduleapi-accounting.js';
+import type { ModuleApiQuotaContext } from './moduleapi-quota-context.js';
 import type { ModuleApiUsage } from './moduleapi-usage.js';
-import type { OpenAiQuotaContext } from './openai-accounting.js';
+import type { OpenAiQuotaContext } from './openai-quota-context.js';
 import type { OpenAiUsage } from './openai-usage.js';
 import type { PreparedRequest } from './prepared-request.js';
 import { quotaHash, scanKey, userKey, type QuotaBindings } from './quota-binding.js';
