@@ -193,6 +193,7 @@ export const DIAGNOSTIC_PHASES = Object.freeze([
   'caller_abort',
   'language',
   'grounding',
+  'publication',
   'translation_title',
   'translation_description',
 ]);

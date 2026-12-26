@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
+import { frontend, frontendForRender } from './offlineFrontend.mjs';
 
 import test from 'node:test';
 import {
@@ -725,17 +727,7 @@ test('eligibility wait rechecks abort/authority and bounds missing or rejected r
 // Controlled scheduling proof only; this does not diagnose historical f086.
 async function withEligibilityClient(operation) {
   process.env.TSX_DISABLE_CACHE = '1';
-  const require = createRequire(new URL('../server/api/package.json', import.meta.url));
-  const manifest = require('tsx/package.json');
-  const { tsImport } = await import(
-    pathToFileURL(
-      join(dirname(require.resolve('tsx/package.json')), manifest.exports['./esm/api'].import.default),
-    ).href
-  );
-  const { EligibilityClient } = await tsImport(
-    new URL('../src/shared/api/scans/eligibilityClient.ts', import.meta.url).pathname,
-    { parentURL: import.meta.url, tsconfig: false },
-  );
+  const { EligibilityClient } = await frontend('shared/api/scans/eligibilityClient.ts');
   const previousFetch = globalThis.fetch,
     previousWindow = globalThis.window;
   const reads = [],
@@ -1332,18 +1324,12 @@ test('progress acceptance requires all actual DOM facts; unknown or partial samp
   );
 });
 
-test('product chat composer is auto-open in current JSX while readiness metadata remains independently strict', () => {
+test('historical runner expects an already visible composer and unverified generation without clicking', () => {
   const source = readFileSync(new URL('./public-product-live.mjs', import.meta.url), 'utf8');
-  const ui = readFileSync(
-    new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url),
-    'utf8',
-  );
   const openChat = source.slice(
     source.indexOf('      const openChat = async'),
     source.indexOf('      const readChat = async'),
   );
-  assert.equal(ui.includes("'Открыть чат'"), false);
-  assert.ok(ui.includes('Генерация не проверена.'));
   assert.ok(openChat.includes("getByRole('textbox', { name: 'Вопрос чату', exact: true })"));
   assert.ok(openChat.includes("getByRole('button', { name: 'Открыть чат', exact: true })).toHaveCount(0)"));
   assert.equal(openChat.includes('.click()'), false);
@@ -1355,7 +1341,60 @@ test('product chat composer is auto-open in current JSX while readiness metadata
   assert.ok(source.includes('assert.equal(ready.generationVerified, false)'));
   assert.ok(source.includes('assert.equal(ready.requiresConsent, true)'));
   assert.ok(source.includes('assert.equal(own.state.generationPosts, before)'));
-  assert.ok(ui.includes('Нажимая «Отправить вопрос», вы разрешаете один запрос:'));
+});
+
+test('current chat starts collapsed; sending requires confirmation or verification of the same saved grant', async () => {
+  const widget = readFileSync(
+    new URL('../src/features/report-chat/ui/ScanChatWidget/ScanChatWidget.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(widget, /const \[open, setOpen\] = useState\(false\)/);
+  assert.match(widget, /aria-label=\{open \? 'Чат по отчёту открыт' : 'Открыть чат по отчёту'\}/);
+  assert.match(widget, /role="dialog"[^>]*hidden=\{!open\}/);
+  const { consentForSend, afterConsentRead } = await frontend('features/report-chat/model/chatSubmission.ts');
+  const revision = 'a'.repeat(32);
+  const saved = { status: 'saved', grantRevision: revision, checkRevision: 1 };
+  assert.equal(consentForSend(null, 1, false), 'prompt');
+  assert.equal(consentForSend(saved, 2, false), 'prompt');
+  assert.deepEqual(consentForSend(null, 1, true), { action: 'read' });
+  const verify = consentForSend(saved, 1, false);
+  assert.deepEqual(verify, { action: 'verify', grantRevision: revision });
+  assert.equal(afterConsentRead(verify, saved).action, 'granted');
+  assert.equal(afterConsentRead(verify, { ...saved, grantRevision: 'b'.repeat(32) }).action, 'changed');
+});
+
+test('chat readiness rejects verified generation, absent consent and credential intake', async () => {
+  const { chatReadinessSchema } = await frontend('shared/api/scans/llmChatContract.ts');
+  const wire = {
+    scanId: id,
+    digest: `sha256:${'a'.repeat(64)}`,
+    reportVersion: 'b'.repeat(64),
+    platform: 'linux/amd64',
+    status: 'setup-required',
+    localReady: false,
+    credential: 'missing',
+    quota: 'available',
+    history: 'available',
+    provider: {
+      checkedOn: '2026-10-21',
+      liveVerified: false,
+      status: 'unverified-profile',
+      zdrListed: false,
+    },
+    blockers: ['configuration-required', 'public-key-required', 'provider-profile-unavailable'],
+    generationVerified: false,
+    requiresConsent: true,
+    acceptsCredentials: false,
+    setupAction: 'operator-public-file-configuration',
+  };
+  assert.deepEqual(chatReadinessSchema.parse(wire), wire);
+  for (const patch of [
+    { generationVerified: true },
+    { requiresConsent: false },
+    { acceptsCredentials: true },
+  ]) {
+    assert.equal(chatReadinessSchema.safeParse({ ...wire, ...patch }).success, false);
+  }
 });
 
 function controlledReadPage() {
@@ -1443,12 +1482,16 @@ test('controlled browser read waits for exact report navigation AND native UI be
   assert.equal(state.waits, 1);
 });
 
-test('controlled auth navigation settles actual account UI before identity GET, without a retry or reading visible credentials', async () => {
+test('historical runner waits for its account heading before identity GET, without a retry or reading visible credentials', async () => {
   const f = controlledReadPage();
   f.state.url = `${ORIGIN}/register`;
   let release;
   f.state.navigation = new Promise((resolve) => {
     release = resolve;
+  });
+  let showHeading;
+  const heading = new Promise((resolve) => {
+    showHeading = resolve;
   });
   f.page.getByRole = (role, options) => {
     assert.equal(role, 'heading');
@@ -1457,6 +1500,7 @@ test('controlled auth navigation settles actual account UI before identity GET, 
     return {
       waitFor: async (options) => {
         assert.deepEqual(options, { state: 'visible', timeout: 15000 });
+        await heading;
       },
     };
   };
@@ -1468,16 +1512,28 @@ test('controlled auth navigation settles actual account UI before identity GET, 
   await new Promise(setImmediate);
   assert.equal(f.state.reads, 0);
   release();
+  await new Promise(setImmediate);
+  assert.equal(f.state.reads, 0);
+  showHeading();
   await pending;
   assert.equal(f.state.url, `${ORIGIN}/account`);
   assert.equal(f.state.reads, 1);
-  const ui = readFileSync(new URL('../src/pages/auth/DemoAuthPage.tsx', import.meta.url), 'utf8');
-  assert.ok(ui.includes("navigate('/account')"));
-  assert.ok(ui.includes('<h2>Вы вошли</h2>'));
   const product = readFileSync(new URL('./public-product-live.mjs', import.meta.url), 'utf8');
   const ai = readFileSync(new URL('./public-ai-translation-live.mjs', import.meta.url), 'utf8');
   assert.ok(product.includes('await settleAuthNavigation(page,'));
   assert.ok(ai.includes('await settleAuthNavigation(handle.page,'));
+});
+
+test('current auth defaults to account and gates private content on confirmed ownership', async () => {
+  const { safeAuthReturnTo } = await frontend('shared/api/auth/authReturnTo.ts');
+  assert.equal(safeAuthReturnTo(undefined), '/account');
+  assert.equal(safeAuthReturnTo('/scans/new'), '/scans/new');
+  const ui = readFileSync(new URL('../src/pages/auth/DemoAuthPage.tsx', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../src/pages/auth/authActions.ts', import.meta.url), 'utf8');
+  assert.match(ui, /const returnTo = safeAuthReturnTo\(location.state\?\.returnTo\)/);
+  assert.match(actions, /navigate\(action === 'logout' \? '\/login' : returnTo, \{ replace: true \}\)/);
+  assert.match(ui, /<h1 id="auth-title">Аккаунт<\/h1>/);
+  assert.match(ui, /session\.data && confirmedOwner \? \(\s*<PrivateAccount\b/);
 });
 
 test('controlled browser read refuses pending navigation, foreign origin, unauthorized path and changed authority without a GET', async () => {
@@ -1678,78 +1734,74 @@ test('browser read metadata is closed; accepted scan UUID survives a later block
   assert.equal(JSON.stringify(book.evidence()).includes('PRIVATE'), false);
 });
 
-test('actual progress JSX uses durable outcomes plus a bounded local estimate, never a fabricated server percent/ETA', () => {
-  const require = createRequire(new URL('../server/api/package.json', import.meta.url));
-  const ts = require('typescript');
-  // Execute real TSX, estimate and labels in memory. Only CSS and the external
-  // live-session hook boundary are inert; no browser/network/storage is initialized.
-  const compile = (relative, imports = {}) => {
-    const text = readFileSync(new URL(relative, import.meta.url), 'utf8');
-    const js = ts.transpileModule(text, {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        jsx: ts.JsxEmit.ReactJSX,
-        target: ts.ScriptTarget.ES2022,
-      },
-    }).outputText;
-    const module = { exports: {} };
-    new Function('require', 'module', 'exports', js)(
-      (name) => (Object.hasOwn(imports, name) ? imports[name] : require(name)),
-      module,
-      module.exports,
-    );
-
-    return module.exports;
-  };
-  const labels = compile('../src/features/scans/scanStateLabels.ts');
-  const estimate = compile('../src/features/scans/scanProgressEstimate.ts');
-  const { ScanProgressPanel } = compile('../src/features/scans/ui/ScanProgressPanel/ScanProgressPanel.tsx', {
-    './ScanProgressPanel.css': {},
-    './scanStateLabels': labels,
-    './scanProgressEstimate': estimate,
-    './liveScanContext': { useLiveScanSession: () => null },
-  });
-  const { createElement } = require('react');
-  const { renderToStaticMarkup } = require('react-dom/server');
-  const scan = {
+test('current progress JSX exposes durable outcomes without inventing a percent or ETA', async () => {
+  const { ScanProgressPanel } = await frontendForRender(
+    'features/scans/ui/ScanProgressPanel/ScanProgressPanel.tsx',
+  );
+  const { parseCurrentStatus } = await frontend('shared/api/scans/scanTransport.ts');
+  const { scanProgressPresentation } = await frontend('features/scans/scanProgressPresentation.ts');
+  const scan = parseCurrentStatus({
     scanId: id,
     checks: [...CHECKS],
     state: 'running',
-    percent: null,
+    result: null,
     perCheck: Object.fromEntries(CHECKS.map((check) => [check, null])),
     progress: progressOf({ secret: 'checked', sbom: 'failed' }),
+  });
+  const render = (snapshot) => {
+    const html = renderToStaticMarkup(createElement(ScanProgressPanel, { scan: snapshot }));
+
+    return JSDOM.fragment(html).querySelector('[role="group"]');
   };
-  const html = renderToStaticMarkup(createElement(ScanProgressPanel, { scan }));
-  assert.ok(
-    html.includes('Получены итоги: 2 из 4. Успешно выполнено: 1.'),
-    'ACTIVE_DURABLE_COUNTS_UI_CONTRACT',
+  const group = render(scan);
+  assert.equal(group.getAttribute('aria-label'), `Ход сканирования ${id}`);
+  assert.equal(group.dataset.state, 'running');
+  assert.equal(group.dataset.progressSource, 'unknown');
+  assert.equal(scanProgressPresentation(scan, 97).percent, null);
+  const bar = group.querySelector('progress');
+  assert.equal(bar.getAttribute('max'), '100');
+  assert.equal(bar.hasAttribute('value'), false);
+  const counts = 'Получены исходы: 2 из 4. Успешно: 1. С ошибкой: 1.';
+  assert.equal(bar.getAttribute('aria-valuetext'), counts);
+  assert.ok(group.textContent.includes(counts));
+  assert.doesNotMatch(group.textContent, /%|осталось|до завершения|ETA|секунд|минут/iu);
+  assert.deepEqual(
+    Array.from(group.querySelectorAll('[data-outcome]'), (row) => row.dataset.outcome),
+    CHECKS.map((check) => scan.progress.outcomes[check] ?? 'unknown'),
   );
-  assert.ok(html.includes('Без подтверждённого итога: 2.'), 'ACTIVE_DURABLE_REMAINING_UI_CONTRACT');
-  assert.ok(html.includes('Точное оставшееся время неизвестно.'), 'UNKNOWN_ETA_UI_CONTRACT');
-  const percent = Math.floor(estimate.estimateScanProgress(scan, 0).percent);
-  assert.ok(percent >= 0 && percent < 100);
-  assert.match(html, new RegExp(`<progress[^>]*value="${percent}"`));
-  assert.ok(html.includes(`Оценка прогресса: ≈${percent}%`), 'EXPLICIT_LOCAL_ESTIMATE_UI_CONTRACT');
-  assert.ok(html.includes('Эвристика наблюдаемого скана, не измерение текущей попытки.'));
-  const attribute = (tag, name) => tag.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? null;
-  const tag = html.match(/<progress[^>]*>/)?.[0];
-  const element = {
-    textContent: html.replace(/<[^>]*>/g, ''),
-    getAttribute: (name) => (name === 'data-state' ? scan.state : null),
-    querySelector: () => (tag ? { getAttribute: (name) => attribute(tag, name) } : null),
-  };
-  assert.equal(
-    progressSampleMatches(
-      progressDomSample(element, { expected: progressExpectation(scan), state: scan.state }),
-    ),
-    true,
-  );
-  const page = readFileSync(new URL('../src/pages/scans/ScanDetailPage.tsx', import.meta.url), 'utf8');
-  assert.equal(
-    /connectedStream\s*!==\s*streamKey\s*\?\s*2000/.test(page),
-    false,
-    'DURABLE_PROGRESS_POLLING_MUST_NOT_DEPEND_ON_SSE',
-  );
+  assert.equal(group.textContent.match(/Ожидаем результат/g)?.length, 2);
+  // The historical live sampler requires the old estimate and copy. A new panel cannot satisfy it.
+  const sample = progressDomSample(group, { expected: progressExpectation(scan), state: scan.state });
+  assert.equal(sample.stateMatches, true);
+  assert.equal(sample.barMatches, false);
+  assert.equal(sample.percentMatches, false);
+  assert.equal(progressSampleMatches(sample), false);
+
+  const unknown = { ...scan, progress: undefined, perCheck: undefined };
+  assert.match(render(unknown).textContent, /Результаты проверок пока недоступны\./);
+  const measured = render({ ...unknown, percent: 42 });
+  assert.equal(measured.dataset.progressSource, 'server');
+  assert.equal(measured.querySelector('progress').getAttribute('value'), '42');
+  assert.match(measured.textContent, /Выполнено: 42%\./);
+  const waiting = render({ ...unknown, percent: 100 });
+  assert.equal(waiting.querySelector('progress').hasAttribute('value'), false);
+  assert.match(waiting.textContent, /Ожидаем завершения проверки\./);
+  const cancelled = render({ ...scan, state: 'cancelled' });
+  assert.equal(cancelled.querySelector('progress'), null);
+  assert.equal(cancelled.textContent.match(/Нет результата/g)?.length, 2);
+  assert.ok(cancelled.textContent.includes(counts));
+  assert.doesNotMatch(cancelled.textContent, /100%/);
+  const completed = render({
+    ...scan,
+    state: 'completed',
+    progress: progressOf(Object.fromEntries(CHECKS.map((check) => [check, 'checked']))),
+  });
+  assert.equal(completed.querySelector('progress'), null);
+  assert.match(completed.textContent, /100% — проверка завершена\./);
+  const { statusQueryOptions } = await frontend('features/scan-status/index.ts');
+  const options = statusQueryOptions({ demo: false, enabled: true, snapshotGuard: {} });
+  assert.equal(options.refetchInterval({ state: { data: scan, error: null } }), 2000);
+  assert.doesNotMatch(options.refetchInterval.toString(), /realtime|connectedStream/);
 });
 
 test('progress native plan observes active, cancelled, reload and fresh-login UI without LLM/worker mutations', () => {
@@ -1774,20 +1826,16 @@ test('progress native plan observes active, cancelled, reload and fresh-login UI
   assert.ok(source.includes('await observeProgress(own.page, id, true)'));
   assert.ok(source.includes('await observeProgress(own.page, after.scanId)'));
   assert.ok((source.match(/await observeProgress\(own.page, cancelled.after.scanId\)/g) ?? []).length >= 2);
-  const component = readFileSync(
-    new URL('../src/features/scans/ui/ScanProgressPanel/ScanProgressPanel.tsx', import.meta.url),
-    'utf8',
-  );
+  const sampler = progressDomSample.toString();
   for (const contract of [
-    'Ход сканирования ${scan.scanId}',
-    'data-state={scan.state}',
-    'Оценка прогресса: ≈${percent}%',
+    "element.getAttribute('data-state') === state",
+    'Оценка прогресса: ≈${Math.floor(value)}%',
     'Получены итоги:',
     'Счётчики проверок не предоставлены сервером.',
     'Точное оставшееся время неизвестно.',
     'Отсутствующие итоги не считаются успешными проверками.',
   ]) {
-    assert.ok(component.includes(contract), contract);
+    assert.ok(sampler.includes(contract), contract);
   }
 });
 

@@ -5,6 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
+import { frontend, frontendForRender } from './offlineFrontend.mjs';
 import {
   CASES,
   TRANSLATION_CASES,
@@ -624,7 +629,7 @@ test('default/import/preflight are inert; exact READYGO + deployed-source + four
   for (const args of [[], ['--run'], ['--preflight']]) {
     const run = spawnSync(
       process.execPath,
-      [new URL('./public-automation-live.mjs', import.meta.url).pathname, ...args],
+      [fileURLToPath(new URL('./public-automation-live.mjs', import.meta.url)), ...args],
       { encoding: 'utf8', timeout: 20_000 },
     );
     assert.equal(run.status, args.includes('--preflight') ? 0 : 2);
@@ -683,7 +688,7 @@ test('summary-only exact seven arguments require GO, deployed-source, one-post a
   const before = readdirSync(new URL('../docs/', import.meta.url)).sort();
   const run = spawnSync(
     process.execPath,
-    [new URL('./public-automation-live.mjs', import.meta.url).pathname, ...flags.slice(0, -1)],
+    [fileURLToPath(new URL('./public-automation-live.mjs', import.meta.url)), ...flags.slice(0, -1)],
     { encoding: 'utf8', timeout: 10_000 },
   );
   assert.equal(run.status, 2);
@@ -2048,15 +2053,23 @@ test('already-admitted summary 429/503 drain retains finite failure/header predi
   }
 });
 
-function compileFrontend(relative, imports = {}) {
+function compileFrontend(relative, imports = {}, modules = new Map()) {
+  const url = new URL(relative, import.meta.url);
+
+  // A re-export and its consumer must see the same error class, even with synthetic dependencies.
+  if (modules.has(url.href)) {
+    return modules.get(url.href).exports;
+  }
+
   const require = createRequire(new URL('../server/api/package.json', import.meta.url));
   const ts = require('typescript'),
-    text = readFileSync(new URL(relative, import.meta.url), 'utf8');
+    text = readFileSync(url, 'utf8');
   const js = ts.transpileModule(text, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const module = { exports: {} },
-    sourceRequire = createRequire(new URL(relative, import.meta.url));
+    sourceRequire = createRequire(url);
+  modules.set(url.href, module);
   new Function('require', 'module', 'exports', js)(
     (name) => {
       if (Object.hasOwn(imports, name)) {
@@ -2066,7 +2079,7 @@ function compileFrontend(relative, imports = {}) {
       if (name.startsWith('.')) {
         const path = name.replace(/\.js$/, '') + '.ts';
 
-        return compileFrontend(new URL(path, new URL(relative, import.meta.url)).href, imports);
+        return compileFrontend(new URL(path, url).href, imports, modules);
       }
 
       return sourceRequire(name);
@@ -2331,13 +2344,16 @@ test('translation metadata requires literal account-preference, rejects legacy b
 test('actual updated summary client existing() uses passive GET only, decodes same DTO and never falls through on denial', async () => {
   const session = { subject: 'fixture', generation: 1 },
     calls = [];
-  const { createSummaryClient } = compileFrontend('../src/shared/api/scans/llmSummaryClient.ts', {
-    '@/shared/api/auth/scanSession': { scanSession: () => session, subscribeScanSession: () => () => {} },
-    './scanTransport': { BROWSER_SCANS_PATH: SCANS },
-    './publicVulnerabilityIdentifiers': compileFrontend(
-      '../src/shared/api/scans/publicVulnerabilityIdentifiers.ts',
-    ),
-  });
+  const { createSummaryClient, SummaryError } = compileFrontend(
+    '../src/shared/api/scans/llmSummaryClient.ts',
+    {
+      '@/shared/api/auth/scanSession': { scanSession: () => session, subscribeScanSession: () => () => {} },
+      './scanTransport': { BROWSER_SCANS_PATH: SCANS },
+      './publicVulnerabilityIdentifiers': compileFrontend(
+        '../src/shared/api/scans/publicVulnerabilityIdentifiers.ts',
+      ),
+    },
+  );
   const reply = {
     ...binding,
     hypotheses: [{ kind: 'hypothesis', text: 'Синтетическая сводка', citations: [context.findingId] }],
@@ -2359,140 +2375,166 @@ test('actual updated summary client existing() uses passive GET only, decodes sa
   result = missingSummary();
   assert.equal(await client.existing(context, new AbortController().signal), null);
   result = { status: 404, value: { errorCode: 'SCAN_NOT_FOUND' } };
-  await assert.rejects(client.existing(context, new AbortController().signal));
+  await assert.rejects(
+    client.existing(context, new AbortController().signal),
+    (error) => error instanceof SummaryError && error.code === 'SCAN_NOT_FOUND' && error.httpStatus === 404,
+  );
+  result = { status: 403, value: { errorCode: 'LLM_SUMMARY_MISSING' } };
+  await assert.rejects(
+    client.existing(context, new AbortController().signal),
+    (error) =>
+      error instanceof SummaryError && error.code === 'LLM_SUMMARY_MISSING' && error.httpStatus === 403,
+  );
   result = { status: 200, value: { ...reply, reportVersion: 'f'.repeat(64) } };
-  await assert.rejects(client.existing(context, new AbortController().signal));
-  assert.deepEqual(calls, ['GET', 'GET', 'GET', 'GET']);
-  const ui = readFileSync(
-    new URL('../src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx', import.meta.url),
-    'utf8',
+  await assert.rejects(
+    client.existing(context, new AbortController().signal),
+    (error) => error instanceof SummaryError && error.code === 'STALE',
   );
-  const require = createRequire(new URL('../server/api/package.json', import.meta.url)),
-    ts = require('typescript');
-  const file = ts.createSourceFile(
-    'ScanSummaryPanel.tsx',
-    ui,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-  const find = (node, predicate) => {
-    if (predicate(node)) {
-      return node;
-    }
+  assert.deepEqual(calls, ['GET', 'GET', 'GET', 'GET', 'GET']);
+});
 
-    return ts.forEachChild(node, (child) => find(child, predicate));
-  };
-  const refresh = find(file, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'refresh');
-  assert.ok(refresh, 'actual refresh function must exist');
-  const existing = find(
-    refresh,
-    (node) =>
-      ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'existing',
+test('summary operations read independently of opt-in and only generate after an authorized miss', async () => {
+  const contracts = await frontend('shared/api/preferences/reportPreferences.ts');
+  let currentPreferences;
+  const automation = compileFrontend('../src/shared/api/scans/reportAutomation.ts', {
+    '@/shared/api/auth/scanSession': {
+      scanSession: () => ({ subject: 'fixture', generation: 1 }),
+      subscribeScanSession: () => () => {},
+    },
+    '@/shared/api/preferences/reportPreferences': {
+      ...contracts,
+      readReportPreferences: () => currentPreferences,
+    },
+  });
+  const stop = new Error('stop before dispatch');
+  const { createSummaryOperations } = compileFrontend(
+    '../src/features/report-summary/model/summaryOperations.ts',
+    {
+      '@/shared/api/scans/llmSummaryClient': await frontend('shared/api/scans/llmSummaryClient.ts'),
+      '@/shared/api/scans/reportAutomation': automation,
+      './summaryPresentation': await frontend('features/report-summary/model/summaryPresentation.ts'),
+      './summaryRecovery': await frontend('features/report-summary/model/summaryRecovery.ts'),
+      './summaryRequest': await frontend('features/report-summary/model/summaryRequest.ts'),
+      './summaryGeneration': {
+        runSummaryGeneration(session, accepted, intent) {
+          session.events.push([intent, accepted]);
+          throw stop;
+        },
+      },
+    },
   );
-  const generate = find(
-    refresh,
-    (node) =>
-      ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'generate',
-  );
-  assert.ok(
-    existing && generate && existing.pos < generate.pos,
-    'passive existing retrieval must precede generation',
-  );
-  const enclosingIf = (node) => {
-    for (let parent = node.parent; parent && parent !== refresh; parent = parent.parent) {
-      if (ts.isIfStatement(parent)) {
-        return parent;
-      }
-    }
-  };
-  const recoveryGate = enclosingIf(existing),
-    generationGate = enclosingIf(generate);
-  assert.ok(recoveryGate && generationGate, 'recovery and generation must have separate guards');
-  const optInNames = new Set(['authorized', 'autoSummary', 'automationCurrent']);
-  assert.equal(
-    !!find(recoveryGate, (node) => ts.isIdentifier(node) && optInNames.has(node.text)),
-    false,
-    'passive recovery must not depend on automation opt-in',
-  );
-  for (const statement of refresh.body.statements) {
-    if (statement.pos >= recoveryGate.pos) {
-      break;
-    }
+  async function lookup({
+    optIn,
+    hit = false,
+    readable = true,
+    status = {},
+    metadata = {},
+    intent,
+    denied = false,
+    revoked = false,
+  }) {
+    const preferences = { authorized: optIn, autoSummary: optIn, revision: AUTOMATION_REVISION };
+    currentPreferences = preferences;
+    const events = [];
+    const accepted = { ...context, ...metadata };
+    let published = null;
+    const client = {
+      current: () => true,
+      context: async () => {
+        events.push('context');
 
-    assert.equal(
-      !!find(
-        statement,
-        (node) =>
-          ts.isIfStatement(node) &&
-          !!find(node.expression, (part) => ts.isIdentifier(part) && optInNames.has(part.text)),
-      ),
-      false,
-      'an earlier opt-in guard must not prevent reaching passive recovery',
+        return accepted;
+      },
+      existing: readable
+        ? async () => {
+            events.push('existing');
+
+            if (denied) {
+              throw new Error('denied');
+            }
+
+            if (revoked) {
+              currentPreferences = { ...preferences };
+            }
+
+            return hit ? { ...binding, scannerFacts: [], hypotheses: [] } : null;
+          }
+        : undefined,
+    };
+    const { refresh } = createSummaryOperations(
+      {
+        client,
+        preferences,
+        events,
+        current: client.current,
+        status: { ...binding, state: 'completed', profile: 'public-hub-amd64-v1', ...status },
+        transport: {},
+      },
+      {
+        request: {
+          busy: () => false,
+          begin: () => ({
+            signal: new AbortController().signal,
+            wait: (task) => task,
+            isLatest: client.current,
+            live: client.current,
+            updatePhase: (phase) => events.push(phase),
+            finish() {},
+          }),
+        },
+        outcome: {
+          state: {},
+          acceptSaved(_, value) {
+            events.push(value ? 'saved' : 'missing');
+
+            return !!value;
+          },
+          reportFailure(error, kind) {
+            if (error !== stop) {
+              events.push([kind, error.message]);
+            }
+          },
+          setUnsupportedReport() {},
+          setResult() {},
+          setMessage() {},
+        },
+        getContext: () => published,
+        publishContext: (next) => {
+          published = next;
+        },
+        onRecovery: () => events.push('recovery'),
+      },
     );
+    await refresh(intent);
+
+    return events;
   }
-  const canRecover = new Function(
-    'existing',
-    'status',
-    'PUBLIC_IMAGE_PROFILE',
-    'authorized',
-    'preferences',
-    `return !!(${recoveryGate.expression.getText(file)});`,
-  );
+
+  const read = ['context', 'recovery', 'existing'];
+  const miss = [...read, 'missing'];
   for (const optIn of [false, true]) {
-    const preferences = { authorized: optIn, autoSummary: optIn };
-    assert.equal(
-      canRecover(
-        () => {},
-        { state: 'completed', profile: 'public-hub-amd64-v1' },
-        'public-hub-amd64-v1',
-        optIn,
-        preferences,
-      ),
-      true,
-    );
-    for (const status of [
-      { state: 'running', profile: 'public-hub-amd64-v1' },
-      { state: 'completed' },
-      { state: 'completed', profile: 'legacy' },
-    ]) {
-      assert.equal(
-        canRecover(() => {}, status, 'public-hub-amd64-v1', optIn, preferences),
-        false,
-      );
+    assert.deepEqual(await lookup({ optIn }), miss);
+    for (const status of [{ state: 'running' }, { profile: undefined }, { profile: 'legacy' }]) {
+      assert.deepEqual(await lookup({ optIn, status }), ['context']);
     }
-    assert.equal(
-      canRecover(
-        undefined,
-        { state: 'completed', profile: 'public-hub-amd64-v1' },
-        'public-hub-amd64-v1',
-        optIn,
-        preferences,
-      ),
-      false,
+    assert.deepEqual(await lookup({ optIn, readable: false }), ['context']);
+    assert.deepEqual(await lookup({ optIn, metadata: { summaryResultRead: false } }), ['context']);
+    assert.deepEqual(
+      await lookup({ optIn, status: { profile: 'legacy' }, metadata: { summaryResultRead: true } }),
+      miss,
     );
+    for (const intent of ['automatic', 'explicit']) {
+      assert.deepEqual(await lookup({ optIn, intent, hit: true }), [
+        ...read,
+        'verification',
+        'context',
+        'saved',
+      ]);
+      assert.deepEqual(await lookup({ optIn, intent, denied: true }), [...read, ['lookup', 'denied']]);
+      assert.deepEqual(await lookup({ optIn, intent, revoked: true }), miss);
+      assert.deepEqual(await lookup({ optIn, intent }), optIn ? [...miss, [intent, context]] : miss);
+    }
   }
-  const canGenerate = new Function(
-    'automate',
-    'recovered',
-    'accepted',
-    'generation',
-    'version',
-    'authorized',
-    'status',
-    `return !!(${generationGate.expression.getText(file)});`,
-  );
-  assert.equal(canGenerate(true, false, {}, { current: 1 }, 1, true, { state: 'completed' }), true);
-  assert.equal(
-    canGenerate(true, true, {}, { current: 1 }, 1, true, { state: 'completed' }),
-    false,
-    'a recovered result must suppress generation',
-  );
-  assert.equal(
-    canGenerate(true, false, {}, { current: 1 }, 1, false, { state: 'completed' }),
-    false,
-    'generation still requires opt-in',
-  );
 });
 
 test('generation budgets outlive API90 + metadata5/browser120; all old 45s generation paths are explicitly replaced', () => {
@@ -2759,6 +2801,18 @@ test('native workflow source binds automatic effects before actions, one account
   }
 });
 
+function completedCoverage() {
+  return {
+    ...binding,
+    state: 'completed',
+    imageReference: `example@${binding.digest}`,
+    checks: CHECKS,
+    perCheck: Object.fromEntries(
+      CHECKS.map((check) => [check, { check, outcome: 'checked', checksVersion: 'v1' }]),
+    ),
+  };
+}
+
 test('coverage tiles use all four actual canonical UI labels with exact selectors and retain checked/technical assertions', async () => {
   const labels = await loadCoverageLabels();
   assert.deepEqual(labels, {
@@ -2796,9 +2850,41 @@ test('coverage tiles use all four actual canonical UI labels with exact selector
   }
   assert.throws(() => coverageTile({}, {}, labels, 'other'));
   assert.throws(() => coverageTile({}, {}, { ...labels, extra: 'bypass' }, 'secret'));
-  const ui = readFileSync(new URL('../src/pages/scans/ScanDetailPage.tsx', import.meta.url), 'utf8');
-  assert.ok(ui.includes('check: scanCheckLabels[check]'));
-  assert.ok(ui.includes('<strong>{item.check}</strong>'));
+  const { scanCheckSnapshot } = await frontend('features/scans/scanProgressPresentation.ts');
+  const { reportCoverage } = await frontend('pages/scans/detail/scanDetailCoverage.ts');
+  const { ReportCoverage } = await frontendForRender(
+    'features/scans/report/ui/ReportCoverage/ReportCoverage.tsx',
+  );
+  const status = completedCoverage();
+  const checkSnapshot = scanCheckSnapshot(status);
+  const props = reportCoverage({ active: false, demo: false, snapshot: status, checkSnapshot });
+  assert.deepEqual(
+    props.coverage.map(({ check }) => check),
+    CHECKS.map((check) => labels[check]),
+  );
+  const html = renderToStaticMarkup(
+    createElement(ReportCoverage, {
+      ...props,
+      status,
+      active: false,
+      demo: false,
+      visible: true,
+      open: true,
+      scope: ['fixture'],
+      vulnEntry: checkSnapshot.entries.find(({ check }) => check === 'vuln'),
+      isSnapshotVerified: () => true,
+      onOpenChange() {},
+    }),
+  );
+  const items = JSDOM.fragment(html).querySelectorAll('details[open] ul[aria-label="Исходы проверок"] > li');
+  assert.equal(items.length, CHECKS.length);
+  for (const [index, item] of items.entries()) {
+    const label = labels[CHECKS[index]];
+    assert.equal(item.dataset.outcome, 'checked');
+    assert.equal(item.querySelector('.scan-a1__coverage-heading strong').textContent, label);
+    assert.equal(item.querySelector('details > summary').textContent, `Технические данные · ${label}`);
+    assert.match(item.querySelector('details > p').textContent, /^checks v1 · policy /);
+  }
   const branch = source().slice(source().indexOf("step('coverage_click'"), source().indexOf("step('report'"));
   assert.ok(branch.includes('coverageTile(outcomes, own.page, tools.coverageLabels, check)'));
   assert.ok(branch.includes("toHaveAttribute('data-outcome', 'checked')"));
@@ -2806,9 +2892,11 @@ test('coverage tiles use all four actual canonical UI labels with exact selector
   assert.ok(branch.includes("expect(details.locator('p').first()).toBeVisible()"));
 });
 
-test('coverage warning is the actual visible safety contract, not an invented disclosure button', async () => {
-  const ui = readFileSync(new URL('../src/pages/scans/ScanDetailPage.tsx', import.meta.url), 'utf8');
-  assert.ok(ui.includes(`className="scan-a1__coverage-note">${COVERAGE_WARNING}</p>`));
+test('the historical runner requires its exact visible coverage warning and no disclosure button', async () => {
+  assert.equal(
+    COVERAGE_WARNING,
+    '«Выполнено» означает завершение проверки, а не гарантию безопасности. Пропущенные проверки не означают отсутствие проблем.',
+  );
   const events = [],
     locator = {};
   await assertCoverageWarning(
@@ -2835,6 +2923,21 @@ test('coverage warning is the actual visible safety contract, not an invented di
   assert.equal(branch.includes('Что означает неполный отчёт?'), false);
   assert.equal(branch.includes('aria-expanded'), false);
   assert.ok(branch.includes('assert.equal(gate.total, before)'));
+});
+
+test('the current coverage export distinguishes completion from safety and marks unproven coverage', async () => {
+  const { formatReportCoverageText } = await frontend(
+    'features/scans/report/model/formatReportCoverageText.ts',
+  );
+  const status = completedCoverage();
+  const text = formatReportCoverageText(status, false);
+  assert.equal(
+    text.split('\n').at(-1),
+    '«Выполнено» означает завершение проверки. Отчёт — не гарантия безопасности.',
+  );
+  assert.ok(text.includes('Не доказано сохранённым отчётом:\n'));
+  assert.ok(text.includes('Отсутствие пакетов Node.js'));
+  assert.equal(formatReportCoverageText({ ...status, state: 'running' }, false), null);
 });
 
 test('chat-translation-only needs its exact independent GO/three-post/deployed-source interface, never resumes an old attempt', () => {

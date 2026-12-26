@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { compareActiveObservation } from './non-ai-friendly-active-comparison.mjs';
 import { JourneyGate, postAllowedPath, readAllowedHere, TOTAL_MS } from './non-ai-friendly-native.mjs';
 import { ORIGIN, SCANS, CHECKS, TARGETS } from './public-product-live.mjs';
 const own = '00000000-0000-4000-8000-000000000001';
@@ -56,23 +59,58 @@ test('GET guard is fixed8081 and only own data; external/8080/foreign report nev
     assert.equal(readAllowedHere(url, ids, missing), false);
   }
 });
-test('selectors follow frozen source, not pre-redesign names; terminal content is explicitly disclosed', () => {
+// Follow page imports and barrel exports without evaluating browser code or matching unrelated pages.
+function pageSources(page) {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const config = ts.readConfigFile(`${root}tsconfig.json`, ts.sys.readFile);
+  const { options } = ts.convertCompilerOptionsFromJson(config.config.compilerOptions, root);
+  const files = new Set([`${root}src/pages/scans/${page}.tsx`]);
+  const sources = [];
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    sources.push(source);
+    for (const { fileName } of ts.preProcessFile(source).importedFiles) {
+      if (!fileName.startsWith('.') && !fileName.startsWith('@/')) {
+        continue;
+      }
+
+      const path = ts.resolveModuleName(fileName, file, options, ts.sys).resolvedModule?.resolvedFileName;
+
+      if (path?.startsWith(`${root}src/`)) {
+        files.add(path);
+      }
+    }
+  }
+
+  return sources;
+}
+
+test('create selectors match the form; terminal progress has a disclosure and the frozen runner retains its original selector', () => {
   const runner = readFileSync(new URL('./non-ai-friendly-native.mjs', import.meta.url), 'utf8');
-  const create = readFileSync(new URL('../src/pages/scans/ScanCreatePage.tsx', import.meta.url), 'utf8');
-  const detail = readFileSync(new URL('../src/pages/scans/ScanDetailPage.tsx', import.meta.url), 'utf8');
+  const create = pageSources('ScanCreatePage');
+  const detail = pageSources('ScanDetailPage');
   for (const label of ['Адрес образа в Docker Hub', 'Запустить проверку']) {
-    assert.ok(create.includes(label));
+    assert.ok(
+      create.some((source) => source.includes(label)),
+      label,
+    );
     assert.ok(runner.includes(label));
   }
-  assert.ok(detail.includes('Подробности · ход завершённой проверки'));
+  assert.ok(
+    detail.some((source) =>
+      /<details\b[^>]*>\s*<summary>Ход проверки<\/summary>\s*<ScanProgressPanel\b[^>]*\/>\s*<\/details>/.test(
+        source,
+      ),
+    ),
+  );
   assert.ok(runner.includes('Подробности · ход завершённой проверки'));
   assert.ok(runner.includes('sample.countsBottom <= 900'));
-  assert.ok(runner.includes('compareActiveObservation(before, dom, after'));
-  const comparison = readFileSync(
-    new URL('./non-ai-friendly-active-comparison.mjs', import.meta.url),
-    'utf8',
+  assert.match(runner, /compareActiveObservation\(\s*before,\s*dom,\s*after,\s*CHECKS,\s*labels,/);
+  const snapshot = { state: 'running', percent: null };
+  assert.deepEqual(
+    compareActiveObservation(snapshot, { state: 'running', hasBar: true, value: 50 }, snapshot, CHECKS, []),
+    { kind: 'invalid', reason: 'non-indeterminate-native-progress' },
   );
-  assert.ok(comparison.includes('dom.value !== null'));
 });
 test('bounded hard guard precedes dispatch; no screenshot/private evidence or recovery relaunch', () => {
   const source = readFileSync(new URL('./non-ai-friendly-native.mjs', import.meta.url), 'utf8');

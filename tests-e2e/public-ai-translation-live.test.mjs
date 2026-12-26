@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   ORIGIN,
   WORKER_MS,
@@ -119,7 +120,8 @@ const body = () => ({
   question,
   consent: { accepted: true, policyVersion: context.policyVersion },
 });
-const source = () => readFileSync(new URL('./public-ai-translation-live.mjs', import.meta.url), 'utf8');
+const runnerUrl = new URL('./public-ai-translation-live.mjs', import.meta.url);
+const source = () => readFileSync(runnerUrl, 'utf8');
 
 test('live requires the exact coordinator READYGO and three-request acknowledgements; default and import are inert', () => {
   assert.equal(parseMode([]), 'not-run');
@@ -189,15 +191,24 @@ test('live requires the exact coordinator READYGO and three-request acknowledgem
   const paths = [...EVIDENCE_PATHS, ...evidencePaths('attempt2'), ...evidencePaths('attempt3')];
   const prior = paths.map((path) => (existsSync(path) ? readFileSync(path) : null));
   for (const args of [[], ['--run'], ['--self-test']]) {
-    const run = spawnSync(
-      process.execPath,
-      [new URL('./public-ai-translation-live.mjs', import.meta.url).pathname, ...args],
-      { encoding: 'utf8', timeout: 10_000 },
-    );
+    const run = spawnSync(process.execPath, [fileURLToPath(runnerUrl), ...args], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
     assert.equal(run.status, args.includes('--self-test') ? 0 : 2);
     const result = JSON.parse(run.stdout);
     assert.equal(result.actuallyRun, false);
     assert.equal(run.stderr, '');
+
+    if (args.includes('--self-test')) {
+      assert.deepEqual(result, {
+        status: 'PASS',
+        scope: 'OFFLINE_GUARDS_ONLY',
+        actuallyRun: false,
+        networkRequests: 0,
+        evidenceWritten: false,
+      });
+    }
   }
   assert.deepEqual(
     paths.map((path) => (existsSync(path) ? readFileSync(path) : null)),
@@ -775,10 +786,86 @@ test('actual frontend NDJSON parser retains safe provider diagnostics for accept
   }
 });
 
-test('header diagnostics match the actual backend finite exports, preserve safe pairs, never raw headers or body-forged fields', async () => {
+test('diagnostic allowlists match the complete backend exports and only factory-bound errors publish headers', async () => {
   const { diagnostics } = await loadTranslationContracts();
   assert.deepEqual(DIAGNOSTIC_PHASES, [...diagnostics.FAILURE_PHASES]);
   assert.deepEqual(DIAGNOSTIC_REASONS, [...diagnostics.FAILURE_REASONS]);
+  assert.deepEqual(DIAGNOSTIC_PHASES, [
+    'request',
+    'connect',
+    'tls',
+    'dispatch_guard',
+    'headers',
+    'body',
+    'json',
+    'model',
+    'envelope',
+    'finish',
+    'content',
+    'usage',
+    'accounting',
+    'deadline',
+    'caller_abort',
+    'language',
+    'grounding',
+    'publication',
+    'translation_title',
+    'translation_description',
+  ]);
+  assert.deepEqual(DIAGNOSTIC_REASONS, [
+    'invalid_request',
+    'rejected',
+    'io_error',
+    'timeout',
+    'aborted',
+    'http_error',
+    'invalid_type',
+    'limit',
+    'invalid_json',
+    'mismatch',
+    'invalid_shape',
+    'invalid_finish',
+    'invalid_content',
+    'invalid_receipt',
+    'observation_failed',
+    'not_russian',
+    'unknown_identifier',
+    'finish_length',
+    'finish_content_filter',
+    'finish_tool_calls',
+    'finish_error',
+    'finish_unknown',
+    'null_mismatch',
+    'unsafe_text',
+    'invalid_markup',
+    'identifier_mismatch',
+    'nonprose_changed',
+    'not_normalized',
+    'invalid_link',
+  ]);
+  const error = new Error('SYNTHETIC_PRIVATE_MARKER');
+  const publication = { phase: 'publication', reason: 'rejected' };
+  assert.deepEqual(diagnostics.diagnosticHeaders(publication), {});
+  diagnostics.diagnose(error, publication.phase, publication.reason);
+  const headers = diagnostics.diagnosticHeaders(error);
+  assert.deepEqual(headers, { 'X-LLM-Failure-Phase': 'publication', 'X-LLM-Failure-Reason': 'rejected' });
+  assert.deepEqual(diagnosticFromHeaders(headers), publication);
+  assert.deepEqual(diagnostics.diagnosticHeaders(diagnostics.carryDiagnostic(error, {})), headers);
+  assert.equal(diagnosticFromHeaders({ 'X-LLM-Failure-Phase': 'publication' }), undefined);
+  for (const [phase, reason] of [
+    ['arbitrary-phase', 'rejected'],
+    ['publication', 'arbitrary-reason'],
+    ['publication', 'rejected,timeout'],
+  ]) {
+    assert.deepEqual(diagnostics.diagnosticHeaders(diagnostics.diagnose({}, phase, reason)), {});
+    assert.equal(
+      diagnosticFromHeaders({ 'X-LLM-Failure-Phase': phase, 'X-LLM-Failure-Reason': reason }),
+      undefined,
+    );
+  }
+});
+
+test('header diagnostics preserve safe pairs, never raw headers or body-forged fields', () => {
   const marker = 'SYNTHETIC_PRIVATE_MARKER';
   for (const phase of DIAGNOSTIC_PHASES) {
     for (const reason of DIAGNOSTIC_REASONS) {
@@ -888,7 +975,7 @@ test('five new finish diagnostic reasons survive only finite response headers, n
   }
 });
 
-test('legacy manual selectors remain fail-closed on the new preference-authorized UI; chat still has one-click server envelopes', () => {
+test('legacy runner still requires its exact manual selectors and a single explicit translation click', () => {
   const code = source();
   for (const old of [
     'Открыть чат и прочитать условия',
@@ -898,26 +985,11 @@ test('legacy manual selectors remain fail-closed on the new preference-authorize
   ]) {
     assert.equal(code.includes(old), false);
   }
-  const chatUi = readFileSync(
-    new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url),
-    'utf8',
-  );
-  const translationUi = readFileSync(
-    new URL(
-      '../src/features/advisory-translation/ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel.tsx',
-      import.meta.url,
-    ),
-    'utf8',
-  );
-  assert.equal(chatUi.includes("'Открыть чат'"), false);
-  assert.ok(code.includes("name: 'Открыть чат', exact: true")); // Legacy live workflow is not qualification for the new UI.
-  for (const text of ['scan-chat-send-help', 'Нажимая «Отправить вопрос», вы разрешаете один запрос:']) {
-    assert.ok(chatUi.includes(text));
-    assert.ok(code.includes(text));
-  }
-  assert.ok(translationUi.includes("void operate('read', null, true)"));
-  assert.ok(translationUi.includes('Сохранённое разрешение аккаунта запускает один перевод при открытии:'));
-  assert.equal(translationUi.includes('Нажимая «Перевести на русский», вы разрешаете один запрос:'), false);
+  assert.ok(code.includes("region.getByRole('button', { name: 'Открыть чат', exact: true }).click()"));
+  assert.ok(code.includes("region.locator('#scan-chat-send-help')"));
+  assert.ok(code.includes('Нажимая «Отправить вопрос», вы разрешаете один запрос:'));
+  assert.ok(code.includes("region.getByRole('button', { name: 'Перевести на русский', exact: true })"));
+  assert.match(code, /if \(!\(await button\.count\(\)\)\) \{\s*throw new Fault\('UI_NOT_DEPLOYED'\);/);
   assert.ok(code.includes('Нажимая «Перевести на русский», вы разрешаете один запрос:'));
   const translation = code.slice(
     code.indexOf("const contextOk = await step('translation_context'"),
@@ -931,7 +1003,68 @@ test('legacy manual selectors remain fail-closed on the new preference-authorize
   assert.ok(translation.includes('assert.equal(stats.translationPosts, 0)'));
   assert.ok(translation.includes('translationBody(before)'));
   assert.ok(code.includes('await awaitStableUiEligibility(own, after, read, authority)'));
-  assert.ok(code.includes('await awaitEligibility(state.fence, launch.sequence, state.eligibilityPending'));
+  assert.match(
+    code,
+    /await awaitEligibility\(\s*state\.fence,\s*launch\.sequence,\s*state\.eligibilityPending,/,
+  );
+});
+
+function featureSource(path) {
+  return readFileSync(new URL(`../src/features/${path}`, import.meta.url), 'utf8');
+}
+
+test('current chat uses the mounted composer and saved consent; legacy permits reject the grant revision', async () => {
+  const panel = featureSource('report-chat/ui/ScanChatPanel/ScanChatPanel.tsx');
+  const view = featureSource('report-chat/ui/ChatView/ChatView.tsx');
+  const form = featureSource('report-chat/ui/ChatView/ChatQuestionForm/ChatQuestionForm.tsx');
+  const model = featureSource('report-chat/model/useScanChat.ts');
+  assert.ok(panel.includes('<ChatView'));
+  assert.ok(view.includes('aria-label="Чат по отчёту"'));
+  assert.ok(view.includes('<ChatQuestionForm'));
+  assert.ok(view.includes("onSend={sendEnabled ? () => props.mutate('chat') : undefined}"));
+  assert.ok(view.includes('onConfirm={props.confirmConsentAndSend}'));
+  assert.ok(
+    model.includes('accepted.context.requiresSavedConsent === true ? consent.prepare(confirmed) : null'),
+  );
+  assert.match(model, /if \(authorization === 'prompt'\) \{\s*openConsentDialog\(\);\s*return;/);
+  assert.ok(form.includes("const noticeId = 'scan-chat-send-help'"));
+  assert.ok(form.includes('noEvidence ? noticeId : null'));
+  assert.ok(form.includes('Чат доступен только для чтения.'));
+  assert.match(
+    form,
+    /<button\s+[^>]*type="submit"[^>]*aria-label="Отправить вопрос"[^>]*aria-describedby=\{describedBy\}[^>]*disabled=\{!onSend\}/,
+  );
+  for (const ui of [panel, view, form]) {
+    assert.doesNotMatch(ui, /['">]Открыть чат['"<]/);
+    assert.equal(ui.includes('Нажимая «Отправить вопрос», вы разрешаете один запрос:'), false);
+  }
+  const { chat } = await loadTranslationContracts();
+  const consent = { ...body().consent, grantRevision: 'a'.repeat(32) };
+  assert.deepEqual(chat.chatConsentInputSchema.parse(consent), consent);
+  assert.equal(chatBodyMatches({ ...body(), consent }, context, question), false);
+});
+
+test('current translation checks saved Russian preferences before automation and offers a distinct manual action', () => {
+  const panel = featureSource(
+    'advisory-translation/ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel.tsx',
+  );
+  const view = featureSource(
+    'advisory-translation/ui/AdvisoryTranslationPanelView/AdvisoryTranslationPanelView.tsx',
+  );
+  const model = featureSource('advisory-translation/model/useAdvisoryTranslation.ts');
+  assert.ok(panel.includes('useAdvisoryTranslation(scope)'));
+  assert.ok(panel.includes('href="/account#report-preferences-language"'));
+  assert.ok(panel.includes('manual={ready && !pending && !result ? translate : null}'));
+  assert.match(view, /<Button [^>]*onClick=\{manual\}>\s*Перевести\s*<\/Button>/);
+  assert.equal((panel + view).includes('Перевести на русский'), false);
+  assert.ok(model.includes("const authorized = preferences.authorized && preferences.language === 'ru'"));
+  assert.ok(model.includes("void operate('read', null, true)"));
+  assert.match(
+    model,
+    /if \(action === 'read' && automate && latest && ownsRequest\(\) && authorized && current\(\)\) \{\s*void operate\('automatic', latest\);/,
+  );
+  assert.equal((model.match(/operate\('automatic'/g) ?? []).length, 1);
+  assert.ok(model.includes("translate: () => void operate('manual')"));
 });
 
 test('translation panel waits for lazy-mounted region before deployed UI button count and fails closed without retry', async () => {
@@ -1390,20 +1523,11 @@ test('fresh owner login rejects reused/nonempty/wrong-owner contexts and changed
   assert.deepEqual(changed.state.getPaths, ['/api/v1/auth/me']);
 });
 
-test('actual completed-reply JSX heading matches all three exact native heading locators', () => {
+test('current completed reply renders its exact source-verification heading', () => {
   const require = createRequire(new URL('../server/api/package.json', import.meta.url));
   const ts = require('typescript');
-  const uiText = readFileSync(
-    new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url),
-    'utf8',
-  );
-  const ui = ts.createSourceFile(
-    'ScanChatPanel.tsx',
-    uiText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const uiText = featureSource('report-chat/ui/ChatView/ChatView.tsx');
+  const ui = ts.createSourceFile('ChatView.tsx', uiText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const headings = [];
   const findHeading = (node) => {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText(ui) === 'h5') {
@@ -1427,7 +1551,7 @@ test('actual completed-reply JSX heading matches all three exact native heading 
     .map((child) => child.text)
     .join('')
     .trim();
-  assert.equal(name, 'Ответ ИИ · требует проверки');
+  assert.equal(name, 'Ответ · проверьте по источникам');
   const jsx = ts.createPrinter().printNode(ts.EmitHint.Unspecified, heading, ui);
   const js = ts.transpileModule(`exports.Heading = () => (${jsx});`, {
     compilerOptions: {
@@ -1441,7 +1565,12 @@ test('actual completed-reply JSX heading matches all three exact native heading 
   const { createElement } = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
   assert.equal(renderToStaticMarkup(createElement(module.exports.Heading)), `<h5>${name}</h5>`);
+});
 
+test('all three historical native heading locators still require the exact legacy label', () => {
+  const require = createRequire(new URL('../server/api/package.json', import.meta.url));
+  const ts = require('typescript');
+  const name = 'Ответ ИИ · требует проверки';
   const runner = ts.createSourceFile(
     'public-ai-translation-live.mjs',
     source(),

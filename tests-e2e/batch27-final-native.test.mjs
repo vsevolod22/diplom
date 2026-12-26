@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import {
@@ -567,7 +568,10 @@ for (const [name, mutate] of [
   });
 }
 test('fixed future batch31 directory never selects or resets the retained batch27 slot', async () => {
-  assert.equal(DIRECTORY, new URL('../test-results/batch31-final-native-20261104', import.meta.url).pathname);
+  assert.equal(
+    DIRECTORY,
+    fileURLToPath(new URL('../test-results/batch31-final-native-20261104', import.meta.url)),
+  );
   const source = await readFile(new URL('./batch27-final-native.mjs', import.meta.url), 'utf8');
   assert.equal(source.includes("join(ROOT, 'test-results/batch27-final-native')"), false);
   assert.equal(
@@ -1560,7 +1564,7 @@ test('failed dispatch-intent persistence aborts actual installed route with zero
 test('inert executable and source fingerprint read source only', async () => {
   const result = spawnSync(
     process.execPath,
-    [new URL('./batch27-final-native.mjs', import.meta.url).pathname],
+    [fileURLToPath(new URL('./batch27-final-native.mjs', import.meta.url))],
     { timeout: 10000, encoding: 'utf8' },
   );
   assert.equal(result.status, 0);

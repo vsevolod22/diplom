@@ -5,13 +5,8 @@ import { readFileSync } from 'node:fs';
 import { link, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
-import {
-  loadContracts,
-  awaitStableUiEligibility,
-  readLaunchForm,
-  uiLaunchReady,
-} from './public-product-live.mjs';
+import { frontend } from './offlineFrontend.mjs';
+import { awaitStableUiEligibility, readLaunchForm, uiLaunchReady } from './public-product-live.mjs';
 import { ORIGIN, SCANS, CHECKS, TARGETS } from './public-product-live.mjs';
 import {
   GLOBAL_MS,
@@ -192,24 +187,29 @@ test('launch rechecks authority after awaiting the actual eligibility response; 
   }
 });
 // Derive the fixture from the current UI, not an invented foreign-target exception.
-const createPage = readFileSync(new URL('../src/pages/scans/ScanCreatePage.tsx', import.meta.url), 'utf8');
-const bootstrapReference = createPage.match(/const pinnedExample = \{[^\n]*reference: '([^']+)'/)?.[1];
+const { pinnedExample } = await frontend('features/scan-create/scanCreateSchema.ts');
+const bootstrapReference = pinnedExample.reference;
 const bootstrapBody = { imageReference: bootstrapReference, checks: ['secret'] };
-test('current empty create form schedules a different-target eligibility probe; it is aborted locally, never launch authority', async () => {
-  // A fresh form has no restored intent; restored scan intent now has its own defaults.
-  assert.ok(bootstrapReference);
-  const defaultsStart = createPage.indexOf('    defaultValues: {');
-  assert.ok(defaultsStart >= 0);
-  const defaultsEnd = createPage.indexOf('\n    },', defaultsStart);
-  assert.ok(defaultsEnd > defaultsStart);
-  const defaults = createPage.slice(defaultsStart, defaultsEnd);
-  assert.ok(defaults.includes("imageReference: initialIntent?.target ?? ''"));
-  assert.ok(
-    defaults.includes(
-      "checks: initialIntent ? scanChecks.filter(check => initialIntent.checks.split(',').includes(check)) : ['secret']",
-    ),
+test('empty create form has no eligibility target; restored intent supplies its own target and checks', async () => {
+  const { selectionForEntry } = await frontend('features/scan-create/model/useScanCreateEntry.ts');
+  const { scanFormSelection } = await frontend('features/scan-create/model/scanFormSelection.ts');
+  const entry = readFileSync(
+    new URL('../src/features/scan-create/model/useScanCreateEntry.ts', import.meta.url),
+    'utf8',
   );
-  assert.ok(createPage.includes('? imageReference : pinnedExample.reference;'));
+  assert.equal(selectionForEntry(null, null, null), null);
+  assert.match(
+    entry,
+    /selectionForEntry\(initialIntent, repeat, initialDraft\) \?\? \{\s*imageReference: '',\s*checks: \['secret'\],?\s*\}/,
+  );
+  assert.equal(scanFormSelection('', ['secret']).eligibilityReference, null);
+  const target = TARGETS[0].reference;
+  const restored = selectionForEntry({ target, checks: CHECKS.join(',') }, null, null);
+  assert.deepEqual(restored, { imageReference: target, checks: CHECKS });
+  assert.equal(scanFormSelection(restored.imageReference, restored.checks).eligibilityReference, target);
+});
+test('a legacy pinned-example eligibility probe is aborted locally, never launch authority', async () => {
+  assert.ok(bootstrapReference);
   assert.notEqual(bootstrapReference, TARGETS[0].reference); // The old exact-target guard necessarily rejected this request.
   const gate = new MutationGate(owner, () => true);
   gate.targetEnabled = true;
@@ -779,19 +779,6 @@ test('metadata serializer is closed: no raw errors, credentials, snapshots, even
   assert.equal(evidencePacket({ launches: 1, terminalConfirmed: true }).nativeScanMayRemainActive, false);
 });
 test('controlled actual SSE transport can close after its retry deadline without a new connection; old mandatory-reconnect predicate rejects fallback', async (t) => {
-  const require = createRequire(new URL('../server/api/package.json', import.meta.url)),
-    ts = require('typescript');
-  const { decoder, view } = await loadContracts();
-  const js = ts.transpileModule(
-    readFileSync(new URL('../src/shared/api/scans/httpScanTransport.ts', import.meta.url), 'utf8'),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-  ).outputText;
-  const module = { exports: {} };
-  new Function('require', 'module', 'exports', js)(
-    (name) => ({ './scanTransport': decoder, './reportView': view })[name] ?? require(name),
-    module,
-    module.exports,
-  );
   const previousSource = globalThis.EventSource,
     previousWindow = globalThis.window,
     previousFetch = globalThis.fetch;
@@ -831,35 +818,46 @@ test('controlled actual SSE transport can close after its retry deadline without
       this.closed = true;
     }
   };
+  const { createAuthorizedScanTransport } = await frontend('shared/api/scans/httpScanTransport.ts');
+  const { statusQueryOptions, useScanStatusHints } = await frontend('features/scan-status/index.ts');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const close = module.exports
-    .createAuthorizedScanTransport({ subject: 'synthetic-owner', currentSubject: () => 'synthetic-owner' })
-    .subscribeEvents(
-      id,
-      () => {},
-      () => {
-        errors++;
-      },
-      () => {},
-    );
+  const transport = createAuthorizedScanTransport({
+    subject: 'synthetic-owner',
+    currentSubject: () => 'synthetic-owner',
+  });
+  const close = transport.subscribeEvents(
+    id,
+    () => {},
+    () => {
+      errors++;
+    },
+    () => {},
+  );
   t.after(close);
   source.handlers.get('open')();
   const before = connections;
+  assert.equal(before, 1);
   source.handlers.get('error')();
-  t.mock.timers.tick(15_000);
+  t.mock.timers.tick(14_999);
+  assert.equal(source.closed, false);
+  t.mock.timers.tick(1);
   assert.equal(errors, 1);
   assert.equal(source.closed, true);
   assert.equal(connections, before);
   assert.throws(() => assert.ok(connections > before)); // Original runner assertion: invalid for the source-supported fallback.
-  const detail = readFileSync(new URL('../src/pages/scans/ScanDetailPage.tsx', import.meta.url), 'utf8');
-  const pollingStart = detail.indexOf('    refetchInterval: demo ? false');
-  assert.ok(pollingStart >= 0);
-  const pollingEnd = detail.indexOf('\n    },', pollingStart);
-  assert.ok(pollingEnd > pollingStart);
-  const polling = detail.slice(pollingStart, pollingEnd);
-  assert.match(polling, /\? 2000 : false/);
-  assert.equal(polling.includes('realtime'), false);
-  assert.ok(detail.includes("polling: 'SSE: недоступен; статус обновляется через GET'"));
+  const interval = (demo, state) => {
+    const options = statusQueryOptions({ demo, enabled: true, transport, scanId: id, snapshotGuard: {} });
+    assert.doesNotMatch(options.refetchInterval.toString(), /realtime/);
+
+    return options.refetchInterval({ state: { data: { scanId: id, state }, error: null } });
+  };
+  assert.equal(interval(false, 'running'), 2000);
+  assert.equal(interval(false, 'completed'), false);
+  assert.equal(interval(true, 'running'), false);
+  assert.match(
+    useScanStatusHints.toString(),
+    /setRealtime\(["']reconnecting["']\)[\s\S]*setRealtime\(["']polling["']\)/,
+  );
   assert.equal(
     recoveryMethod({
       snapshotState: 'running',
