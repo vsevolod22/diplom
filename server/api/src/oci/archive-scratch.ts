@@ -1,10 +1,21 @@
 import { constants } from 'node:fs';
-import { lstat, open, readdir, rm, statfs } from 'node:fs/promises';
+import { lstat, open, readdir, rm, statfs, type FileHandle } from 'node:fs/promises';
 import { ArchiveAttemptBudget } from './archive-budget.js';
 import { ArchiveRejected, type ArchiveResourceProfile } from './layer-tar-validator.js';
 
 export function openArchiveOutput(path: string) {
   return open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+}
+
+// The error path must release the output without masking the first close error.
+export async function closeAfterInputFailure(output: FileHandle | undefined, cause: unknown): Promise<never> {
+  try {
+    await output?.close();
+  } catch {
+    // Both files failed to close.
+  }
+
+  throw cause;
 }
 
 export function assertArchiveOwner(info: { mode: number; uid: number }) {

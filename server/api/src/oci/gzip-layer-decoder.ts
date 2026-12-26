@@ -3,7 +3,7 @@ import { open, type FileHandle } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInflateRaw } from 'node:zlib';
-import { openArchiveOutput } from './archive-scratch.js';
+import { closeAfterInputFailure, openArchiveOutput } from './archive-scratch.js';
 import {
   archiveLimits,
   ArchiveRejected,
@@ -125,7 +125,12 @@ export async function inflateLayer(
 
     return validator.finish();
   } finally {
-    await source.close();
+    try {
+      await source.close();
+    } catch (error) {
+      await closeAfterInputFailure(destination, error);
+    }
+
     await destination?.close();
   }
 }

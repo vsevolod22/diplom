@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises';
 import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { constants, createZstdDecompress } from 'node:zlib';
+import { closeAfterInputFailure, openArchiveOutput } from './archive-scratch.js';
 import { ArchiveRejected, LayerTarValidator, type TarBudget } from './layer-tar-validator.js';
 import { PUBLIC_IMAGE_LIMITS as L, PUBLIC_IMAGE_PROFILE } from './public-image-policy.js';
 import { imageFailureDetail, type ImageFailureDetail } from './image-failure.js';
@@ -174,11 +175,7 @@ export async function decodePublicLayer(
       reject({ reason: 'RESOURCE_LIMIT', stage: 'decode', resource: 'layer_bytes' });
     }
 
-    destination = await open(
-      output,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW,
-      0o600,
-    );
+    destination = await openArchiveOutput(output);
     const validator = new LayerTarValidator(budget, PUBLIC_IMAGE_PROFILE);
     const sink = new Writable({
       write(chunk: Buffer, _encoding, callback) {
@@ -234,7 +231,12 @@ export async function decodePublicLayer(
 
     throw new ArchiveRejected(undefined, imageFailureDetail(error));
   } finally {
-    await source.close();
+    try {
+      await source.close();
+    } catch (error) {
+      await closeAfterInputFailure(destination, error);
+    }
+
     await destination?.close();
   }
 }
