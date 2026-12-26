@@ -784,6 +784,7 @@ const observedPaths = [
   'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
   'src/shared/api/scans/llmUsageClient.ts',
   'src/shared/api/scans/scanTransport.ts',
+  'src/shared/api/scans/scanListCursor.ts',
   'src/shared/api/auth/scanSession.ts',
   'tests-e2e/task16-chat-browser.r5-final.mjs',
   'tests-e2e/task16-chat-browser.r5-final-managed.mjs',

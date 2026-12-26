@@ -753,6 +753,7 @@ test('review fingerprint includes the concrete custody, catalog and deployment a
     'scripts/public-llm-deployment-catalog.mjs',
     ...[
       'scanTransport.ts',
+      'scanListCursor.ts',
       'publicVulnerabilityIdentifiers.ts',
       'publicImageProfile.ts',
       'reportView.ts',

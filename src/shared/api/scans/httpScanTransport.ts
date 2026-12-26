@@ -1,55 +1,28 @@
 import type { Client, RequestConfig, ResponseConfig } from '../browser/request-client';
 import { listBrowserScans } from '../generated/browser/client/listBrowserScans';
-import { assertAnalystReviewRoute, parseAnalystReview, parseAnalystReviewCommand } from './analystReview';
-import {
-  ReportCursorResetError,
-  ReportQueryError,
-  ReportViewContractError,
-  reportViewSearch,
-} from './reportView';
+import { createReportTransport } from './httpReportTransport';
+import { assertScanListContinuation, parseScanListCursor, ScanListIdentityError } from './scanListCursor';
 import { ScanAccessError, ScanHttpError, ScanNotFoundError, scanResponseError } from './scanHttpError';
-import { parseScanDependencies } from './scanDependencies';
 import {
   BROWSER_SCANS_PATH,
   parseCurrentList,
-  parseCurrentResults,
-  parseCurrentSbom,
-  parseCurrentVuln,
   parseCurrentStatus,
   parseScanReceipt,
   parseScanEventHint,
   sameOriginScanUrl,
-  parseScanListCursor,
-  ScanListIdentityError,
+  scanChecks,
   type ScanTransport,
 } from './scanTransport';
 
 export { ScanAccessError, ScanHttpError, ScanNotFoundError, scanResponseError };
 
-function legacyReportPath(path: string, cursor: string | undefined): string {
-  if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) {
-    throw new Error('Недопустимая страница');
-  }
-
-  return `${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`;
-}
-
-function analystReviewPath(scanId: string, findingId: string): string {
-  assertAnalystReviewRoute(scanId, findingId);
-
-  return `${BROWSER_SCANS_PATH}/${scanId}/vuln/${findingId}/review`;
-}
-
-/** Session-bound, same-origin cookie transport. The server enforces authorization for every request. */
-export function createAuthorizedScanTransport(session: {
+type ScanSession = {
   subject: string;
   currentSubject: () => string | null;
   onUnauthorized?: () => void;
-}): ScanTransport {
-  if (!session.subject) {
-    throw new Error('Неизвестный субъект');
-  }
+};
 
+function bindSession(session: ScanSession) {
   function assertResponseSession(): void {
     if (session.currentSubject() !== session.subject) {
       throw new Error('Сессия изменилась: ответ отклонён');
@@ -121,10 +94,6 @@ export function createAuthorizedScanTransport(session: {
         throw error;
       }
 
-      if (response.status === 409) {
-        throw new Error('Отмена невозможна в текущем состоянии');
-      }
-
       throw new Error('Запрос скана не выполнен');
     }
 
@@ -144,6 +113,13 @@ export function createAuthorizedScanTransport(session: {
     return value;
   }
 
+  return { request, assertResponseSession };
+}
+
+function createListTransport({
+  request,
+  assertResponseSession,
+}: ReturnType<typeof bindSession>): Pick<ScanTransport, 'list' | 'listPage'> {
   const sessionBoundClient: Client = async <TData>({
     method,
     url,
@@ -172,43 +148,8 @@ export function createAuthorizedScanTransport(session: {
     // Kubb types the raw JSON; listPage still validates and projects it before returning it to callers.
     return { ...response, data: response.data as TData };
   };
-  async function reportRequest<T>(
-    path: string,
-    signal: AbortSignal | undefined,
-    decode: (value: unknown) => T,
-  ): Promise<T> {
-    try {
-      return decode(await request(path, signal));
-    } catch (error) {
-      if (error instanceof ScanHttpError && error.status === 400) {
-        if (error.code === 'INVALID_REPORT_QUERY') {
-          throw new ReportQueryError();
-        }
-
-        if (error.code === 'INVALID_PAGINATION') {
-          throw new ReportViewContractError();
-        }
-      }
-
-      if (
-        error instanceof ScanHttpError &&
-        ((error.status === 400 && error.code === 'REPORT_CURSOR_QUERY_MISMATCH') ||
-          (error.status === 409 && error.code === 'REPORT_CURSOR_STALE'))
-      ) {
-        throw new ReportCursorResetError();
-      }
-
-      if (error instanceof SyntaxError) {
-        throw new ReportViewContractError();
-      }
-
-      throw error;
-    }
-  }
 
   return {
-    kind: 'live',
-    capabilities: { list: true, create: true, cancel: true, events: true },
     async list(signal) {
       const scans = [];
       let cursor: string | null = null;
@@ -246,91 +187,40 @@ export function createAuthorizedScanTransport(session: {
         throw new ScanListIdentityError();
       }
 
-      if (page.nextCursor !== null) {
-        const next = parseScanListCursor(page.nextCursor);
-
-        if (previous && (next.bound !== previous.bound || next.last >= previous.last)) {
-          throw new ScanListIdentityError();
-        }
-      }
+      assertScanListContinuation(previous, page.nextCursor);
 
       return page;
     },
+  };
+}
+
+/** Session-bound, same-origin cookie transport. The server enforces authorization for every request. */
+export function createAuthorizedScanTransport(session: ScanSession): ScanTransport {
+  if (!session.subject) {
+    throw new Error('Неизвестный субъект');
+  }
+
+  const http = bindSession(session);
+  const { request } = http;
+
+  return {
+    kind: 'live',
+    capabilities: { list: true, create: true, cancel: true, events: true },
+    ...createListTransport(http),
     async get(id, signal) {
       const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}`, id);
 
       return parseCurrentStatus(await request(path, signal, undefined, 'status'));
     },
-    async results(id, cursor, signal, query) {
-      const path = sameOriginScanUrl(
-        `${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/results`,
-        id,
-        '/results',
-      );
-
-      if (query) {
-        return reportRequest(`${path}?${reportViewSearch('secret', query, cursor)}`, signal, (value) =>
-          parseCurrentResults(value, query, cursor),
-        );
-      }
-
-      // Only legacy results treat an empty cursor as the first page.
-      return parseCurrentResults(await request(legacyReportPath(path, cursor || undefined), signal));
-    },
-    async sbom(id, cursor, signal, query) {
-      const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/sbom`, id, '/sbom');
-
-      if (query) {
-        return reportRequest(`${path}?${reportViewSearch('sbom', query, cursor)}`, signal, (value) =>
-          parseCurrentSbom(value, query, cursor),
-        );
-      }
-
-      return parseCurrentSbom(await request(legacyReportPath(path, cursor), signal));
-    },
-    async dependencies(id, signal) {
-      const path = sameOriginScanUrl(
-        `${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/sbom/dependencies`,
-        id,
-        '/sbom/dependencies',
-      );
-
-      return parseScanDependencies(await request(path, signal), id);
-    },
-    async vuln(id, cursor, signal, query) {
-      const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/vuln`, id, '/vuln');
-
-      if (query) {
-        return reportRequest(`${path}?${reportViewSearch('vuln', query, cursor)}`, signal, (value) =>
-          parseCurrentVuln(value, query, cursor),
-        );
-      }
-
-      return parseCurrentVuln(await request(legacyReportPath(path, cursor), signal));
-    },
-    analystReview: {
-      async read(scanId, findingId, signal) {
-        const path = analystReviewPath(scanId, findingId);
-
-        return parseAnalystReview(await request(path, signal), scanId, findingId);
-      },
-      async save(scanId, findingId, body, signal) {
-        const path = analystReviewPath(scanId, findingId);
-        const command = parseAnalystReviewCommand(body);
-
-        return parseAnalystReview(await request(path, signal, command), scanId, findingId, command);
-      },
-    },
+    ...createReportTransport(request),
     async create(intent) {
       if (
         !intent.checks.length ||
-        intent.checks.length > 4 ||
+        intent.checks.length > scanChecks.length ||
         intent.checks.some(
           (check, index) =>
-            !['secret', 'sbom', 'vuln', 'config'].includes(check) ||
-            (index > 0 &&
-              ['secret', 'sbom', 'vuln', 'config'].indexOf(intent.checks[index - 1]) >=
-                ['secret', 'sbom', 'vuln', 'config'].indexOf(check)),
+            !scanChecks.includes(check) ||
+            (index > 0 && scanChecks.indexOf(intent.checks[index - 1]) >= scanChecks.indexOf(check)),
         )
       ) {
         throw new Error('Недопустимый набор проверок');

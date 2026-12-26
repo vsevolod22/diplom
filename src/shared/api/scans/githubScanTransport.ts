@@ -1,4 +1,4 @@
-import { parseScanListCursor } from './scanTransport';
+import { parseScanListCursor } from './scanListCursor';
 import { GITHUB_SCANS_PATH, gitHubScanPath } from './githubScanIdentity';
 import { createGitHubScanHttp, type GitHubScanSession } from './githubScanHttp';
 import {

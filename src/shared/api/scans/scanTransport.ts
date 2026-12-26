@@ -4,11 +4,13 @@ import type { AnalystReviewTransport } from './analystReview';
 import type { ScanDependencies } from './scanDependencies';
 import type { SecretReportQuery, SbomReportQuery, VulnReportQuery } from './reportView';
 import { assertPlainWire } from './vulnAdvisory';
+import { parseScanListCursor, ScanListIdentityError } from './scanListCursor';
 import { wireStatus, type ScanStatus } from './scanStatusContract';
 import type { ScanResults, ScanSbom } from './scanResultsContract';
 import type { ScanVuln } from './scanVulnContract';
 
 export { scanChecks } from './types';
+export { parseScanListCursor, ScanListIdentityError };
 export type { ScanCheck, ScanOutcome, ScanProgress } from './types';
 export {
   parseCurrentStatus,
@@ -67,26 +69,6 @@ export const parseScanReceipt = (value: unknown): ScanReceipt => receipt.parse(v
 
 export type ScanSummary = ScanStatus & { targetLabel: string; imageTag?: string; createdAt?: string };
 export type ScanListPage = { scans: ScanSummary[]; nextCursor: string | null };
-
-export class ScanListIdentityError extends Error {
-  constructor() {
-    super('История изменилась или сервер вернул несогласованную страницу. Загрузите список сначала.');
-  }
-}
-
-export function parseScanListCursor(cursor: string): { bound: number; last: number } {
-  if (!/^[1-9]\d{0,14}:[1-9]\d{0,14}$/.test(cursor)) {
-    throw new ScanListIdentityError();
-  }
-
-  const [bound, last] = cursor.split(':').map(Number);
-
-  if (!Number.isSafeInteger(bound) || !Number.isSafeInteger(last) || last > bound + 1) {
-    throw new ScanListIdentityError();
-  }
-
-  return { bound, last };
-}
 
 const wireList = z.object({
   scans: z.array(

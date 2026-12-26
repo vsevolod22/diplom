@@ -209,6 +209,7 @@ export const REVIEW_SOURCE = [
     'scripts/public-llm-deployment-catalog.mjs',
     ...[
       'scanTransport.ts',
+      'scanListCursor.ts',
       'scanCheckContract.ts',
       'scanStatusContract.ts',
       'scanResultsContract.ts',

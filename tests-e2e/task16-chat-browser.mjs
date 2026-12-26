@@ -196,6 +196,7 @@ const productionPaths = [
   'src/shared/api/scans/llmChatContract.ts',
   'src/shared/api/scans/scanTransport.ts',
   'src/shared/api/scans/httpScanTransport.ts',
+  'src/shared/api/scans/httpReportTransport.ts',
   'src/shared/api/scans/cveDbMetadata.ts',
 ];
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');

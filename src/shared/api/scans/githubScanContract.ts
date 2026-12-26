@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseScanListCursor, ScanListIdentityError } from './scanTransport';
+import { assertScanListContinuation, type parseScanListCursor } from './scanListCursor';
 import { commitUrl, scanId, timestamp } from './githubScanIdentity';
 import { report } from './githubScanReportContract';
 
@@ -54,13 +54,7 @@ export type GitHubScan = z.infer<typeof detail>;
 export function parseGitHubScanPage(value: unknown, previous: ReturnType<typeof parseScanListCursor> | null) {
   const page = listPage.parse(value);
 
-  if (page.nextCursor !== null) {
-    const continuation = parseScanListCursor(page.nextCursor);
-
-    if (previous && (continuation.bound !== previous.bound || continuation.last >= previous.last)) {
-      throw new ScanListIdentityError();
-    }
-  }
+  assertScanListContinuation(previous, page.nextCursor);
 
   return page;
 }
