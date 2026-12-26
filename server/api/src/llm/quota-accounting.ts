@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { ModuleApiQuotaContext } from './moduleapi-accounting.js';
 import type { ModuleApiUsage } from './moduleapi-usage.js';
 import type { OpenAiQuotaContext } from './openai-accounting.js';
 import type { OpenAiUsage } from './openai-usage.js';
 import type { PreparedRequest } from './prepared-request.js';
+import { quotaHash, scanKey, userKey, type QuotaBindings } from './quota-binding.js';
 import {
   MAX_OBSERVATION_COST_MICROS,
   integer,
@@ -12,13 +12,7 @@ import {
   type UsageObservation,
 } from './quota-policy.js';
 
-export type QuotaBindings = {
-  subject: string;
-  scanId: string;
-  reportVersion: string;
-  policyVersion: string;
-  requestHash: string;
-};
+export { bindingValues, scanKey, userKey, validateBinding, type QuotaBindings } from './quota-binding.js';
 export type PaidContext = OpenAiQuotaContext | ModuleApiQuotaContext;
 export type PaidUsage = OpenAiUsage | ModuleApiUsage;
 export type FreeKind = 'free' | 'translation';
@@ -44,34 +38,6 @@ export type Charge = {
   output: number | undefined;
   cost: number | undefined;
 };
-
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-export const userKey = (subject: string) => hash(subject);
-export const scanKey = (subject: string, scanId: string) => hash(JSON.stringify([subject, scanId]));
-
-export function validateBinding(binding: QuotaBindings) {
-  if (
-    !binding.subject ||
-    binding.subject.length > 200 ||
-    !binding.scanId ||
-    binding.scanId.length > 200 ||
-    ![binding.reportVersion, binding.policyVersion, binding.requestHash].every((v) =>
-      /^[a-f0-9]{64}$/.test(v),
-    )
-  ) {
-    throw quotaUnavailable();
-  }
-}
-
-export function bindingValues(binding: QuotaBindings) {
-  return [
-    userKey(binding.subject),
-    scanKey(binding.subject, binding.scanId),
-    binding.reportVersion,
-    binding.policyVersion,
-    binding.requestHash,
-  ] as const;
-}
 
 export function matchesFree(row: AttemptRow): boolean {
   if (row.reserve_cost !== 0) {
@@ -121,7 +87,7 @@ export function paidMatcher(context: PaidContext, snapshot: string): MatchesAtte
 
 // The receipt identifies the original observation, before any overage floors or policy checks.
 export function paidReceipt(context: PaidContext, observation: PaidUsage): string {
-  return hash(
+  return quotaHash(
     JSON.stringify([
       context.accounting,
       observation.source,
@@ -141,7 +107,7 @@ export function freeReceipt(observation: UsageObservation, kind: FreeKind) {
   }
 
   const reportedCost = supplementalCost ?? observation.costMicros;
-  const receipt = hash(
+  const receipt = quotaHash(
     JSON.stringify([
       observation.normal,
       observation.input ?? null,

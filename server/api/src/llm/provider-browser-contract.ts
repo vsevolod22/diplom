@@ -1,11 +1,12 @@
 import type { OpenAiPolicy } from './openai-policy.js';
 import type { ModuleApiModel, ModuleApiPolicy } from './moduleapi-policy.js';
 import { MODULEAPI_COST_BASIS } from './moduleapi-cost-basis.js';
+import { OPENAI_COST_BASIS } from './openai-cost-basis.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { exact } from './response.js';
 import type { ReportBinding } from './history-contract.js';
 
-export const OPENAI_ESTIMATE_SOURCE = 'server-estimated-configured-rates-not-invoice';
+export const OPENAI_ESTIMATE_SOURCE = OPENAI_COST_BASIS;
 export const MODULEAPI_ESTIMATE_SOURCE = MODULEAPI_COST_BASIS;
 export const OPENROUTER_RECEIPT_SOURCE = 'server-validated-provider-reported-not-invoice';
 export const LEGACY_SCANNER_DATA = 'Sanitized scanner findings and coverage; no raw evidence or credentials.';

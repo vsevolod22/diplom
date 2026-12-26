@@ -1,234 +1,68 @@
-import { createHash } from 'node:crypto';
+import { OPENAI_BILLING, OPENAI_COST_BASIS } from './openai-cost-basis.js';
 import { checkedOpenAiPolicy, type OpenAiPolicy } from './openai-policy.js';
 import { checkedOpenAiPrepared, type OpenAiPrepared } from './openai-prepared-request.js';
 import { checkedOpenAiUsage, estimateOpenAiCost, openAiReserve, type OpenAiUsage } from './openai-usage.js';
-import {
-  checkedQuotaMonetaryPolicy,
-  freezeQuota,
-  quotaCoversRequest,
-  quotaUnavailable,
-  sameVector,
-  type MonetaryLimit,
-  type QuotaPolicy,
-  type Vector,
-} from './quota-policy.js';
-import { exact } from './response.js';
+import { createAccountingRegistry, type BoundReservation } from './paid-accounting.js';
+import type { QuotaPolicy } from './quota-policy.js';
 import type { QuotaBindings, QuotaLedger } from './quota-ledger.js';
-import type { OpenAiAccounting, OpenAiAccountingBinding } from './openai-provider.js';
 
 export const OPENAI_ACCOUNTING_CONTRACT = 'openai-quota-estimate-v1';
-export const OPENAI_COST_BASIS = 'server-estimated-configured-rates-not-invoice';
-const OPENAI_BILLING = 'text-tokens-only-no-additional-fees';
-export type OpenAiAccountingPolicy = Readonly<{
-  enabled: true;
-  revision: string;
-  providerPolicyVersion: string;
-  quotaPolicyVersion: string;
-  monetaryLimit?: MonetaryLimit;
-  billing: typeof OPENAI_BILLING;
-  costBasis: typeof OPENAI_COST_BASIS;
-  version: string;
-}>;
-const approvals = new WeakMap<OpenAiAccountingPolicy, { provider: OpenAiPolicy; quota: QuotaPolicy }>();
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export { OPENAI_COST_BASIS };
 
-// A server composition approval, NOT an env default, user consent or permission to
-// dispatch. No budget/rate is selected here. Fees/tools/audio/prediction are excluded;
-// cached input is charged at the full rate and reasoning is included in output.
+const registry = createAccountingRegistry(
+  { contract: OPENAI_ACCOUNTING_CONTRACT, billing: OPENAI_BILLING, costBasis: OPENAI_COST_BASIS },
+  {
+    checkPolicy: checkedOpenAiPolicy,
+    checkRequest: checkedOpenAiPrepared,
+    estimate: estimateOpenAiCost,
+    reserve: openAiReserve,
+    // Legacy capped approvals omit this key from the serialized policy and version.
+    limit({ monetaryLimit }, quota) {
+      return monetaryLimit !== undefined || quota?.monetaryLimit !== undefined ? { monetaryLimit } : {};
+    },
+  },
+);
+export type OpenAiAccountingPolicy = NonNullable<ReturnType<typeof registry.approve>>;
+export type OpenAiQuotaContext = ReturnType<typeof registry.createContext>;
+
+// Server composition approval only. The caller still owns authorization, consent
+// and fresh report checks. Fees, tools, audio and prediction are excluded.
 export function createOpenAiAccountingPolicy(
   config: unknown,
   provider: OpenAiPolicy,
   quota: QuotaPolicy,
 ): OpenAiAccountingPolicy | null {
-  try {
-    checkedOpenAiPolicy(provider);
-    checkedQuotaMonetaryPolicy(quota);
-    const explicitMode = provider.monetaryLimit !== undefined || quota.monetaryLimit !== undefined;
-    const keys = [
-      'enabled',
-      'revision',
-      'providerPolicyVersion',
-      'quotaPolicyVersion',
-      'billing',
-      'costBasis',
-    ];
-
-    if (explicitMode) {
-      keys.push('monetaryLimit');
-    }
-
-    if (
-      !exact(config, keys) ||
-      (explicitMode &&
-        (config.monetaryLimit !== provider.monetaryLimit ||
-          config.monetaryLimit !== quota.monetaryLimit ||
-          (config.monetaryLimit !== 'capped' && config.monetaryLimit !== 'uncapped'))) ||
-      config.enabled !== true ||
-      typeof config.revision !== 'string' ||
-      config.revision === 'undecided' ||
-      !/^[A-Za-z0-9._-]{1,80}$/.test(config.revision) ||
-      config.providerPolicyVersion !== provider.version ||
-      config.quotaPolicyVersion !== quota.version ||
-      config.billing !== OPENAI_BILLING ||
-      config.costBasis !== OPENAI_COST_BASIS ||
-      !/^[a-f0-9]{64}$/.test(quota.version)
-    ) {
-      return null;
-    }
-
-    const requestCost = () =>
-      provider.monetaryLimit === 'uncapped'
-        ? estimateOpenAiCost(provider.inputTokens, provider.outputTokens, provider)
-        : provider.requestBudgetMicros;
-
-    if (!quotaCoversRequest(quota, provider, requestCost)) {
-      return null;
-    }
-
-    const settings: Omit<OpenAiAccountingPolicy, 'version'> = {
-      enabled: true,
-      revision: config.revision,
-      providerPolicyVersion: provider.version,
-      quotaPolicyVersion: quota.version,
-      billing: OPENAI_BILLING,
-      costBasis: OPENAI_COST_BASIS,
-      ...(explicitMode ? { monetaryLimit: provider.monetaryLimit } : {}),
-    };
-    const approval = Object.freeze({
-      ...settings,
-      version: hash({ contract: OPENAI_ACCOUNTING_CONTRACT, ...settings }),
-    });
-    approvals.set(approval, Object.freeze({ provider, quota: freezeQuota(quota) }));
-
-    return approval;
-  } catch {
-    return null;
-  }
+  return registry.approve(config, provider, quota);
 }
 
-export type OpenAiQuotaContext = Readonly<{
-  binding: Readonly<QuotaBindings>;
-  reserve: Vector;
-  accounting: Readonly<{
-    contract: typeof OPENAI_ACCOUNTING_CONTRACT;
-    provider: 'OpenAI';
-    model: OpenAiPolicy['model'];
-    operation: OpenAiPrepared['operation'];
-    providerPolicyVersion: string;
-    accountingPolicyVersion: string;
-    quotaPolicyVersion: string;
-    inputPriceMicrosPerMillion: number;
-    outputPriceMicrosPerMillion: number;
-    requestBudgetMicros: number | null;
-    monetaryLimit?: MonetaryLimit;
-    billing: OpenAiAccountingPolicy['billing'];
-    costBasis: typeof OPENAI_COST_BASIS;
-  }>;
-}>;
-const contexts = new WeakMap<OpenAiQuotaContext, { provider: OpenAiPolicy; quota: QuotaPolicy }>();
-
-// Only authorized server owner/report bindings and a factory-prepared request may
-// enter. The caller still owns authorization, consent and fresh report checks.
 export function createOpenAiQuotaContext(
   binding: QuotaBindings,
   request: OpenAiPrepared,
   provider: OpenAiPolicy,
   approval: OpenAiAccountingPolicy,
 ): OpenAiQuotaContext {
-  checkedOpenAiPrepared(request, provider);
-  const accepted = approvals.get(approval);
-
-  if (
-    !accepted ||
-    accepted.provider !== provider ||
-    binding.policyVersion !== provider.version ||
-    binding.requestHash !== request.hash ||
-    !binding.subject ||
-    binding.subject.length > 200 ||
-    !binding.scanId ||
-    binding.scanId.length > 200 ||
-    ![binding.reportVersion, binding.policyVersion, binding.requestHash].every((value) =>
-      /^[a-f0-9]{64}$/.test(value),
-    )
-  ) {
-    throw quotaUnavailable();
-  }
-
-  const reserve = openAiReserve(request.reserve.input, provider);
-
-  if (!sameVector(reserve, request.reserve)) {
-    throw quotaUnavailable();
-  }
-
-  const context: OpenAiQuotaContext = Object.freeze({
-    binding: Object.freeze({ ...binding }),
-    reserve,
-    accounting: Object.freeze({
-      contract: OPENAI_ACCOUNTING_CONTRACT,
-      provider: 'OpenAI',
-      model: provider.model,
-      operation: request.operation,
-      providerPolicyVersion: provider.version,
-      accountingPolicyVersion: approval.version,
-      quotaPolicyVersion: accepted.quota.version,
-      inputPriceMicrosPerMillion: provider.inputPriceMicrosPerMillion,
-      outputPriceMicrosPerMillion: provider.outputPriceMicrosPerMillion,
-      requestBudgetMicros: provider.requestBudgetMicros,
-      billing: approval.billing,
-      costBasis: OPENAI_COST_BASIS,
-      ...(approval.monetaryLimit !== undefined ? { monetaryLimit: approval.monetaryLimit } : {}),
-    }),
-  });
-  contexts.set(context, accepted);
-
-  return context;
+  return registry.createContext(binding, request, provider, approval);
 }
 
 export function checkedOpenAiQuotaContext(context: OpenAiQuotaContext) {
-  const accepted = contexts.get(context);
-
-  if (!accepted) {
-    throw quotaUnavailable();
-  }
-
-  return accepted;
+  return registry.checkContext(context);
 }
+
 export function checkedOpenAiQuotaUsage(context: OpenAiQuotaContext, usage: OpenAiUsage): void {
   const { provider } = checkedOpenAiQuotaContext(context);
   checkedOpenAiUsage(usage, context.reserve, provider);
 }
 
-// Adapter bridge only: authority and transport callbacks belong to orchestration.
-// Dispatch commits before the final synchronous check and send. Only a rejected
-// pre-send check can compensate that fresh dispatch; an entered send is not a refund.
 export function bindOpenAiAccounting(
   ledger: QuotaLedger,
   id: string,
   context: OpenAiQuotaContext,
-): Readonly<{
-  accounting: OpenAiAccounting;
-  dispatch: (binding: OpenAiAccountingBinding) => boolean;
-  dispatchGuarded: (binding: OpenAiAccountingBinding, beforeSend: () => void, send: () => void) => boolean;
-  release: () => boolean;
-}> {
-  checkedOpenAiQuotaContext(context);
-  const matches = (binding: OpenAiAccountingBinding) =>
-    binding.operation === context.accounting.operation &&
-    binding.policyVersion === context.binding.policyVersion &&
-    binding.requestHash === context.binding.requestHash &&
-    sameVector(binding.reserve, context.reserve);
-  const accounting: OpenAiAccounting = Object.freeze({
-    assertReserved: (binding: OpenAiAccountingBinding) =>
-      matches(binding) && ledger.assertOpenAiReserved(id, context),
-    observe: (binding: OpenAiAccountingBinding, usage: OpenAiUsage) =>
-      matches(binding) && ledger.observeOpenAi(id, context, usage),
-  });
-
-  return Object.freeze({
-    accounting,
-    dispatch: (binding: OpenAiAccountingBinding) => matches(binding) && ledger.dispatchOpenAi(id, context),
-    dispatchGuarded: (binding: OpenAiAccountingBinding, beforeSend: () => void, send: () => void) =>
-      matches(binding) && ledger.dispatchOpenAiGuarded(id, context, beforeSend, send),
+): BoundReservation<OpenAiUsage> {
+  return registry.bind<OpenAiUsage>(context, {
+    assertReserved: () => ledger.assertOpenAiReserved(id, context),
+    observe: (usage) => ledger.observeOpenAi(id, context, usage),
+    dispatch: () => ledger.dispatchOpenAi(id, context),
+    dispatchGuarded: (beforeSend, send) => ledger.dispatchOpenAiGuarded(id, context, beforeSend, send),
     release: () => ledger.releaseOpenAi(id, context),
   });
 }

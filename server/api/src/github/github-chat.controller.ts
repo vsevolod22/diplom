@@ -13,10 +13,17 @@ import {
 } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrowserRequest } from '../llm/browser-identity.js';
-import { chatRepresentation, writeCompletedDelivery } from '../llm/history-delivery.js';
+import { chatRepresentation } from '../llm/history-delivery.js';
 import type { HistoryResult } from '../llm/history.service.js';
 import { markGitHubAttemptUsage } from '../llm/github-attempt-usage.js';
 import { LlmService } from '../llm/llm.service.js';
+import {
+  historyResponse,
+  safeLlmOperation,
+  watchDisconnect,
+  writeChatDelivery,
+  writeLlmJson,
+} from '../llm/llm-browser-response.js';
 import { diagnose } from '../llm/provider-diagnostic.js';
 
 // Dedicated source-report chat family. Image scan routes remain unchanged and
@@ -28,22 +35,22 @@ export class GitHubChatController {
   @Get('readiness')
   @Header('Cache-Control', 'no-store')
   readiness(@Req() req: BrowserRequest, @Param('scanId') scanId: string) {
-    return this.safe(() => this.llm.sourceReadiness(req, scanId));
+    return safeLlmOperation(() => this.llm.sourceReadiness(req, scanId));
   }
 
   @Get('history')
   async history(@Req() req: BrowserRequest, @Res() res: ServerResponse, @Param('scanId') scanId: string) {
-    return this.historyResponse(res, () => this.llm.githubHistory().read(req, scanId));
+    return historyResponse(res, () => this.llm.githubHistory().read(req, scanId));
   }
 
   @Get('chat/context')
   async chatContext(@Req() req: BrowserRequest, @Res() res: ServerResponse, @Param('scanId') scanId: string) {
-    return this.historyResponse(res, () => this.llm.githubHistory().context(req, scanId));
+    return historyResponse(res, () => this.llm.githubHistory().context(req, scanId));
   }
 
   @Get('chat/usage')
   async chatUsage(@Req() req: BrowserRequest, @Res() res: ServerResponse, @Param('scanId') scanId: string) {
-    return this.historyResponse(res, () => this.llm.githubHistory().usage(req, scanId));
+    return historyResponse(res, () => this.llm.githubHistory().usage(req, scanId));
   }
 
   @Post('history/decision')
@@ -53,7 +60,7 @@ export class GitHubChatController {
     @Param('scanId') scanId: string,
     @Body() body: unknown,
   ) {
-    return this.historyResponse(res, () => this.llm.githubHistory().decision(req, scanId, body));
+    return historyResponse(res, () => this.llm.githubHistory().decision(req, scanId, body));
   }
 
   @Post('chat')
@@ -64,35 +71,17 @@ export class GitHubChatController {
     @Body() body: unknown,
   ) {
     const representation = chatRepresentation(req.headers.accept);
-    const controller = new AbortController(),
-      abort = () => controller.abort();
-    req.on('aborted', abort);
-    res.on('close', abort);
+    const { signal, detach } = watchDisconnect(req, res);
     let result: HistoryResult | undefined;
     try {
-      result = await this.safe(() =>
-        this.llm.githubHistory().generate(req, scanId, body, controller.signal, representation),
+      result = await safeLlmOperation(() =>
+        this.llm.githubHistory().generate(req, scanId, body, signal, representation),
       );
 
       if (representation === 'ndjson') {
-        if (!result.delivery) {
-          throw new ServiceUnavailableException({ errorCode: 'LLM_UNAVAILABLE' });
-        }
-
-        await this.safe(() =>
-          writeCompletedDelivery(
-            {
-              delivery: result!.delivery!,
-              outputTokens: result!.outputTokens,
-              write: result!.write,
-              release: () => result?.release?.(),
-            },
-            res,
-            controller.signal,
-          ),
-        );
+        await writeChatDelivery(res, result, signal);
       } else {
-        this.writeHistoryResponse(res, result);
+        writeLlmJson(res, result);
       }
     } catch (error) {
       const failure =
@@ -110,34 +99,7 @@ export class GitHubChatController {
       throw failure;
     } finally {
       result?.release?.();
-      req.off('aborted', abort);
-      res.off('close', abort);
-    }
-  }
-
-  private async historyResponse(
-    res: ServerResponse,
-    operation: () => HistoryResult | Promise<HistoryResult>,
-  ) {
-    const result = await this.safe(operation);
-    this.writeHistoryResponse(res, result);
-  }
-  private writeHistoryResponse(res: ServerResponse, result: HistoryResult) {
-    const body = JSON.stringify(result.value);
-    result.write(() => {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(body);
-    });
-  }
-  private async safe<T>(operation: () => T): Promise<Awaited<T>> {
-    try {
-      return await operation();
-    } catch (error) {
-      if (error instanceof HttpException) {
-        throw error;
-      }
-
-      throw new ServiceUnavailableException({ errorCode: 'LLM_UNAVAILABLE' });
+      detach();
     }
   }
 }

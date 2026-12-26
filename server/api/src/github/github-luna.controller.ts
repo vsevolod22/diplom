@@ -4,6 +4,7 @@ import type { BrowserRequest } from '../llm/browser-identity.js';
 import { GITHUB_FULL_SUMMARY_SELECTOR } from '../llm/github-summary-context.js';
 import { githubAttemptUsageHeaders } from '../llm/github-attempt-usage.js';
 import { LlmService } from '../llm/llm.service.js';
+import { watchDisconnect } from '../llm/llm-browser-response.js';
 import { diagnosticHeaders } from '../llm/provider-diagnostic.js';
 
 @Controller('api/v1/browser/github-scans/:scanId/luna/:findingId')
@@ -28,16 +29,13 @@ export class GitHubLunaController {
     @Param('findingId') findingId: string,
     @Body() body: unknown,
   ): Promise<void> {
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    req.on('aborted', abort);
-    res.on('close', abort);
+    const { signal, abort, detach } = watchDisconnect(req, res);
     try {
       if (req.aborted || res.destroyed) {
-        controller.abort();
+        abort();
       }
 
-      const result = await this.llm.summaryForBrowser(req, scanId, body, controller.signal, findingId);
+      const result = await this.llm.summaryForBrowser(req, scanId, body, signal, findingId);
       const selection = result.value.contextSelection;
       const value = {
         scanId,
@@ -66,8 +64,7 @@ export class GitHubLunaController {
         throw error;
       }
     } finally {
-      req.off('aborted', abort);
-      res.off('close', abort);
+      detach();
     }
   }
 
