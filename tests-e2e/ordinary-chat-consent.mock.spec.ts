@@ -412,7 +412,13 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
     await expect(draft).toBeFocused();
     await expect(draft).not.toHaveText('');
     expect(chatPosts).toHaveLength(1);
-    await draft.fill(question);
+    // Replace the suggestion through BlockNote's own selection before typing a new question.
+    await draft.press('ControlOrMeta+a');
+    await draft.press('Backspace');
+    await expect(draft).toHaveText('');
+    await expect(send).toBeDisabled();
+    await page.keyboard.insertText(question);
+    await expect(draft).toHaveText(question);
     await expect(send).toBeEnabled();
     await expect(terms).toHaveCount(0);
     await expectCompactComposer(form, draft, send);
