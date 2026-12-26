@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { ChevronDown, Network } from 'lucide-react';
-import type { ScanDependencyPathSource } from '@/features/scans/report/ui/ScanDependencyPath/ScanDependencyPath';
+import type { ScanDependencyPathSource } from '@/features/scans/report/dependencyQuery';
 import { DependencyGraphExplorer } from '../DependencyGraphExplorer/DependencyGraphExplorer';
 import { useGraphDisclosure } from './useGraphDisclosure';
 import '../dependency-graph.css';

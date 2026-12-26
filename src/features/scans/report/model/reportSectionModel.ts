@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { ReportIdentityError } from '../paginationContract';
 import { ReportViewContractError } from '@/shared/api/scans/reportView';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import type { ScanDependencyPathSource } from '../ui/ScanDependencyPath/ScanDependencyPath';
+import type { ScanDependencyPathSource } from '../dependencyQuery';
 import { fingerprintReportRows } from './reportRowFingerprint';
 
 export type ReportSectionsProps = {

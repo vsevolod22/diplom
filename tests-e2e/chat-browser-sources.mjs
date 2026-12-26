@@ -1,6 +1,7 @@
 // Keep the read-only before/after checks on the implementations behind the original entry points.
 export const reportSources = Object.freeze([
   'tests-e2e/chat-browser-sources.mjs',
+  'src/features/scans/report/dependencyQuery.ts',
   'src/pages/scans/detail/ScanReportBody/ScanReportBody.tsx',
   'src/pages/scans/detail/ScanReportTabs/ScanReportTabs.tsx',
   'src/pages/scans/detail/ScanStatusHeader/ScanStatusHeader.tsx',

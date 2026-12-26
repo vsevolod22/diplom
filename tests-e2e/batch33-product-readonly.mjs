@@ -77,6 +77,7 @@ export const REVIEW_SOURCE = Object.freeze(
       'src/pages/scans/detail/useReportNavigation.ts',
       'src/pages/scans/detail/useReportOverview.ts',
       'src/shared/utils/linkClick.ts',
+      'src/features/scans/report/dependencyQuery.ts',
       'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
       'src/features/scans/report/sections/VulnReport/VulnReport.tsx',
       'src/features/scans/report/sections/SbomReport/SbomReport.tsx',

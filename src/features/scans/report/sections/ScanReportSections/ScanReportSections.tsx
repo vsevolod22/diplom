@@ -7,7 +7,7 @@ import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { ScanSelectVisibility } from '@/shared/ui/fields/ScanSelect';
 import { ReportDetailsHidden } from '../../ui/ReportDetailsDialog/reportDetailsHidden';
 import '@/features/scans/scan-journey-motion.css';
-import type { ScanDependencyPathSource } from '../../ui/ScanDependencyPath/ScanDependencyPath';
+import type { ScanDependencyPathSource } from '../../dependencyQuery';
 import type { ReportSectionsProps } from '../../model/reportSectionModel';
 import { SbomReport } from '../SbomReport/SbomReport';
 import { SecretReport } from '../SecretReport/SecretReport';

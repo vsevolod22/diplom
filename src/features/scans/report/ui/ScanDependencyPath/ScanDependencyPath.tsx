@@ -1,27 +1,25 @@
 import { useId, useState } from 'react';
-import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
-import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
+import {
+  useDependencyGraph,
+  type DependencyView,
+  type ScanDependencyPathSource,
+} from '../../dependencyQuery';
 import {
   componentKey,
   findDependencyDetour,
   findDependencyPath,
   IMAGE_NODE,
   OS_NODE,
-  prepareDependencyGraph,
   type AvailableGraph,
   type ComponentIdentity,
   type PreparedGraph,
 } from '../../model/scanDependencyPathGraph';
 import './scan-dependency-path.css';
 
-export type ScanDependencyPathSource = {
-  queryKey: QueryKey;
-  status: ScanStatus;
-  read: NonNullable<ScanTransport['dependencies']>;
-  isCurrent: () => boolean;
-};
+export type { ScanDependencyPathSource };
 
 const reasons = {
   NO_GRAPH: 'В сохранённом SBOM нет графа связей. Путь зависимости неизвестен.',
@@ -36,7 +34,6 @@ const reasons = {
 };
 
 type Props = { source: ScanDependencyPathSource; target: ComponentIdentity; rowLabel?: string };
-type DisclosureView = 'closed' | 'open' | 'cached';
 type Detour = {
   graph: PreparedGraph;
   selected: number;
@@ -56,7 +53,7 @@ export function ScanDependencyPath(props: Props) {
 
 function DependencyDisclosure({ source, target, rowLabel }: Props) {
   const client = useQueryClient();
-  const [view, setView] = useState<DisclosureView>('closed');
+  const [view, setView] = useState<DependencyView>('closed');
   // The animated region unmounts its contents. Keep the choice on the keyed report row.
   const [detour, setDetour] = useState<Detour | null>(null);
   const open = view === 'open';
@@ -98,36 +95,6 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
       </ExpandRegion>
     </div>
   );
-}
-
-function useDependencyGraph(source: ScanDependencyPathSource, view: DisclosureView) {
-  return useQuery({
-    queryKey: source.queryKey,
-    enabled: view === 'open',
-    subscribed: view !== 'closed',
-    queryFn: async ({ signal }) => {
-      if (!source.isCurrent()) {
-        throw new Error('Unconfirmed scan status');
-      }
-
-      const data = await source.read(source.status.scanId, signal);
-      signal.throwIfAborted();
-
-      if (!source.isCurrent()) {
-        throw new Error('Unconfirmed scan status');
-      }
-
-      return prepareDependencyGraph(data, source.status);
-    },
-    gcTime: 0,
-    staleTime: 'static',
-    retry: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    refetchInterval: false,
-    networkMode: 'always',
-  });
 }
 
 type GraphQuery = ReturnType<typeof useDependencyGraph>;
