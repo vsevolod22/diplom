@@ -49,6 +49,19 @@ const scanNav = (page: Page) => page.getByRole('navigation', { name: 'Разде
 const reportNav = (page: Page) => page.getByRole('navigation', { name: 'Разделы отчёта' });
 const submit = (page: Page) => page.getByRole('button', { name: 'Запуск недоступен', exact: true });
 
+function trackDemoApiRequests(page: Page) {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+
+    if (/^\/api(?:\/|$)/.test(pathname)) {
+      requests.push(`${request.method()} ${pathname}`);
+    }
+  });
+
+  return requests;
+}
+
 async function expectNoOverflow(page: Page, width: number) {
   const { clientWidth, scrollWidth } = await page.evaluate(() => ({
     clientWidth: document.documentElement.clientWidth,
@@ -530,7 +543,7 @@ for (const width of [320, 375, 768, 1280]) {
           ).toHaveText('1 находка');
           await expect(
             overview.getByText('Уязвимости пакетов', { exact: true }).locator('..').getByRole('definition'),
-          ).toHaveText('Не удалось проверить · Сканер недоступен (SCAN_UNAVAILABLE)');
+          ).toHaveText('Не удалось проверить · Сканер недоступен');
           await expect(page.getByRole('progressbar')).toHaveCount(0);
           await expect(page.getByRole('main')).not.toContainText('100%');
           await expect(page.getByRole('button', { name: 'Отменить скан' })).toHaveCount(0);
@@ -550,6 +563,9 @@ for (const width of [320, 375, 768, 1280]) {
           expect(columns).toBe(width === 1280 ? 2 : 1);
 
           const findings = page.getByRole('region', { name: 'Находки и исправления' });
+          const vulnerabilities = findings.getByRole('region', { name: 'Результаты Уязвимости' });
+          await expect(vulnerabilities.getByRole('status')).toHaveText('Сбой · не проверено');
+          await expect(vulnerabilities.locator('code')).toHaveText('SCAN_UNAVAILABLE');
           const finding = findings.getByText(/Возможный секрет · № 1/);
           await expect(finding).toBeVisible();
           const filter = findings.getByRole('combobox', { name: 'Показать находки' });
@@ -596,7 +612,7 @@ for (const width of [320, 375, 768, 1280]) {
 
           const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
           const outcomes = coverage.getByText('Исходы и ограничения проверок', { exact: true });
-          const scanFailure = coverage.getByText('Сканер недоступен (SCAN_UNAVAILABLE).', { exact: true });
+          const scanFailure = coverage.getByText('Сканер недоступен.', { exact: true });
           await expect(scanFailure).toBeVisible();
           // Let the native toggle event synchronize the controlled disclosure before testing its anchor.
           await outcomes.locator('..').evaluate((element) => {
@@ -616,6 +632,14 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(`${demoReportPath}#scan-a1-coverage`);
           await expect(scanFailure).toBeVisible();
+          const cve = coverage.getByText('Технические данные · CVE', { exact: true });
+          const reason = coverage.getByText('Причина: SCAN_UNAVAILABLE', { exact: true });
+          await expect(reason).toBeHidden();
+          await cve.focus();
+          await expectFocusRing(cve);
+          await page.keyboard.press('Enter');
+          await expect(reason).toBeVisible();
+          await expect(cve).toBeFocused();
           const technical = coverage.getByText('Технические данные · Secrets', { exact: true });
           const version = coverage.getByText('scanner демо-версия', { exact: true });
           await expect(version).toBeHidden();
@@ -1501,25 +1525,86 @@ for (const width of [320, 1280]) {
     await expectNoOverflow(page, width);
 
     if (width === 320) {
+      expect(await body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
       const outerScroll = await page.evaluate(() => scrollY);
       await page.keyboard.press('PageDown');
-      await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      await expect(body).toHaveJSProperty('scrollTop', 0);
       expect(await page.evaluate(() => scrollY)).toBe(outerScroll);
       await expect(close).toBeInViewport();
+
+      // The short notice fits at 360px. Exercise keyboard scrolling with real overflow.
+      await page.setViewportSize({ width, height: 200 });
+      await expectFocusRing(body);
+      const { scrollHeight, clientHeight } = await body.evaluate((element) => ({
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+      }));
+      expect(scrollHeight).toBeGreaterThan(clientHeight);
+      await expect(body).toHaveJSProperty('scrollTop', 0);
+      const background = await page.evaluate(() => scrollY);
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => scrollY)).toBe(background);
+      await expect(close).toBeInViewport();
+      await page.setViewportSize({ width, height: 360 });
     }
 
     await dismissInfoDialog(page, dialog, trigger);
   });
 }
 
+test('the demo dependency path and graph keep independent disclosure and keyboard state', async ({
+  page,
+}) => {
+  const requests = trackDemoApiRequests(page);
+  await page.goto('/demo/scans/compare-demo-a');
+  const row = page.getByRole('button', {
+    name: 'Путь зависимости: CVE-2099-1001 · npm / example-web / 1.0.0',
+  });
+  const graph = page.getByRole('button', { name: 'Граф зависимостей образа', exact: true });
+  const path = page.getByRole('list', { name: 'Подтверждённый путь зависимостей' });
+  const search = page.getByRole('searchbox', { name: 'Поиск узла по имени, версии или экосистеме' });
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await expect(graph).toHaveAttribute('aria-expanded', 'false');
+  await row.press('Enter');
+  await expect(row).toBeFocused();
+  await expect(path.getByRole('listitem')).toHaveText([
+    `Образ · registry-1.docker.io/example/compare-demo@sha256:${'a'.repeat(64)}`,
+    'example-compat · npm / 1.0.0',
+    'example-web · npm / 1.0.0',
+  ]);
+  await graph.press('Enter');
+  await search.fill('example-web');
+  await expect(page.getByRole('list', { name: 'Результаты поиска узлов' }).getByRole('button')).toHaveText(
+    'example-web · npm / 1.0.0',
+  );
+  await graph.press('Space');
+  await expect(graph).toBeFocused();
+  await expect(search).toBeHidden();
+  await expect(path).toBeVisible();
+  await graph.press('Enter');
+  await row.press('Space');
+  await expect(path).toBeHidden();
+  await expect(graph).toHaveAttribute('aria-expanded', 'true');
+  await expect(search).toHaveValue('example-web');
+  expect(requests).toEqual([]);
+});
+
 test('unknown long route ID does not overflow or render a confirmed report at 320px', async ({ page }) => {
+  const requests = trackDemoApiRequests(page);
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto(`/demo/scans/sha256:${'a'.repeat(128)}`);
-  await expect(page.locator('[data-sonner-toast]').getByText('Не удалось загрузить отчёт.')).toBeVisible();
-  await expect(page.getByRole('main')).not.toContainText(`sha256:${'a'.repeat(128)}`);
+  const id = `sha256:${'a'.repeat(128)}`;
+  await page.goto(`/demo/scans/${id}`);
+  await expect(
+    page.locator('[data-sonner-toast]').getByText('Не удалось загрузить статус проверки.', { exact: true }),
+  ).toBeVisible();
+  const status = page.getByRole('region', { name: 'Статус недоступен', exact: true });
+  await expect(status.getByRole('button', { name: 'Попробовать ещё раз', exact: true })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(id);
   await expect(reportNav(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Данные проверки' })).toHaveCount(0);
   await expectNoOverflow(page, 320);
+  expect(requests).toEqual([]);
 });
 
 test('unknown long internal stage is replaced with readable status in the 320px history row', async ({
@@ -1550,6 +1635,7 @@ test('unknown long internal stage is replaced with readable status in the 320px 
 test('a synthetic database failure is distinct from scanner unavailability and zero findings', async ({
   page,
 }) => {
+  const requests = trackDemoApiRequests(page);
   await page.goto('/demo/scans/new');
   await page.evaluate(async () => {
     const { demoScans, fixtureScanTransport } = await import('/src/shared/api/scans/fixtureScanTransport.ts');
@@ -1578,15 +1664,22 @@ test('a synthetic database failure is distinct from scanner unavailability and z
       };
     };
   });
-  await page.getByRole('link', { name: 'Посмотреть пример отчёта' }).click();
+  await page.getByRole('link', { name: 'Посмотреть пример отчёта' }).press('Enter');
   await expect(page).toHaveURL(demoReportPath);
   const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
-  await expect(
-    coverage.getByText('База уязвимостей недоступна (DB_UNAVAILABLE).', { exact: true }),
-  ).toBeVisible();
+  await expect(coverage.getByText('База уязвимостей недоступна.', { exact: true })).toBeVisible();
   await expect(coverage.getByText(/Сканер недоступен/)).toHaveCount(0);
   const overview = page.getByRole('region', { name: 'Итоги проверки' });
   await expect(
     overview.getByText('Уязвимости пакетов', { exact: true }).locator('..').getByRole('definition'),
-  ).toHaveText('Не удалось проверить · База уязвимостей недоступна (DB_UNAVAILABLE)');
+  ).toHaveText('Не удалось проверить · База уязвимостей недоступна');
+  const cve = coverage.getByText('Технические данные · CVE', { exact: true });
+  const reason = cve.locator('..').getByText('Причина: DB_UNAVAILABLE', { exact: true });
+  await expect(reason).toBeHidden();
+  await cve.focus();
+  await expectFocusRing(cve);
+  await page.keyboard.press('Enter');
+  await expect(reason).toBeVisible();
+  await expect(cve).toBeFocused();
+  expect(requests).toEqual([]);
 });

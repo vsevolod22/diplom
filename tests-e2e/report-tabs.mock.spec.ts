@@ -1130,6 +1130,8 @@ test.describe('advisory translation denied', () => {
     await advisory.focus();
     await page.keyboard.press('Enter');
     await expect(denied).toHaveText(message);
+    // The first toast can still be leaving when the retry completes. Require a new one.
+    const originalNotice = await denied.evaluateHandle((title) => title);
     await expect(panel).not.toContainText('Доступ к переводу не подтверждён');
     await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
     expect(contextReads()).toHaveLength(1);
@@ -1137,8 +1139,6 @@ test.describe('advisory translation denied', () => {
       findingId: translationFinding.findingId,
       assessmentIndex: '0',
     });
-    // The first toast can still be leaving when the retry completes. Require a new one.
-    const originalNotice = await denied.evaluateHandle((title) => title);
     await refresh.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => contextReads().length).toBe(2);

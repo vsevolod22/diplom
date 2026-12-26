@@ -289,7 +289,10 @@ test('optional registration outage and clearly labelled guest demo at 320px, wit
   await fillCredentials(page);
   await agreementCheckbox(page).check();
   await button(main(page), 'Создать аккаунт').click();
-  await expect(main(page).getByRole('alert')).toHaveText('Не удалось создать аккаунт. Попробуйте позже.');
+  const failure = errorToast(page, 'Не удалось создать аккаунт. Попробуйте позже.');
+  await expect(failure).toBeVisible();
+  await expect(failure).toBeInViewport();
+  await expect(main(page).getByRole('alert')).toHaveCount(0);
   await fits(page, [demo]);
   await demo.click();
   await expect(page).toHaveURL('/demo/scans');
@@ -320,8 +323,31 @@ test('email blur keeps the first click on recovery and the agreement row at 320p
   await expect(field(main(page), 'Email аккаунта')).toHaveValue('draft@');
   await page.goBack();
   await expect(email(page)).toHaveValue('draft@');
+  // Back can restore the bottom offset before the wheel event even arrives.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  const wheel = await page.evaluateHandle(() => {
+    const state = { finished: false };
+    const onScrollEnd = () => {
+      if (window.scrollY > 0) {
+        state.finished = true;
+        document.removeEventListener('scrollend', onScrollEnd);
+      }
+    };
+    document.addEventListener('scrollend', onScrollEnd);
+
+    return state;
+  });
   await page.mouse.wheel(0, 2400);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect.poll(() => wheel.evaluate((state) => state.finished)).toBe(true);
+  await wheel.dispose();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.scrollY > 0 && window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1,
+      ),
+    )
+    .toBe(true);
   await link(main(page), 'Зарегистрироваться').click();
   await expect(heading(page, 'Создать аккаунт')).toBeInViewport({ ratio: 1 });
   await expect(email(page)).toBeInViewport({ ratio: 1 });
@@ -1424,7 +1450,10 @@ test('/scans SBOM watch: mark in detail, confirm in history, remove with keyboar
   expect(api.writes()).toEqual([]);
 });
 
-test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET', async ({ page, api }) => {
+test('/scans/:uuid detail lifecycle: SSE hints defer to GET, cancellation confirms state before results', async ({
+  page,
+  api,
+}) => {
   api.signedIn = true;
   const { scanId } = privateScan;
   const path = `/api/v1/browser/scans/${scanId}`;
@@ -1517,6 +1546,9 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
 
   await trigger.click();
   const expectedWrite = [{ key: cancel, query: '', body: {} }];
+  const loading = main(page).getByRole('status').filter({ hasText: 'Загружаем результаты…' });
+  const overview = main(page).getByRole('region', { name: 'Итоги проверки' });
+  const closedStream = [{ url: `${path}/events`, closeCalls: 1 }];
   try {
     await button(dialog, 'Подтвердить отмену').click();
     await expect.poll(api.writes).toEqual(expectedWrite);
@@ -1528,16 +1560,23 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
       cancel,
       read,
     ]);
-    await expect(running).toBeVisible();
-    await expect(cancelledState).toBeHidden();
-    expect(await streams()).toEqual(openStream);
+    await expect(cancelledState).toBeVisible();
+    await expect(running).toBeHidden();
+    await expect(trigger).toHaveCount(0);
+    await expect(heading(page, 'Ход проверки')).toBeFocused();
+    await expect(loading).toBeVisible();
+    await expect(overview).toHaveCount(0);
+    await expect.poll(streams).toEqual(closedStream);
   } finally {
     cancelled.release();
   }
 
+  await expect(overview).toBeVisible();
+  await expect(loading).toHaveCount(0);
   await expect(cancelledState).toBeVisible();
   await expect(trigger).toHaveCount(0);
-  await expect.poll(streams).toEqual([{ url: `${path}/events`, closeCalls: 1 }]);
+  expect(await streams()).toEqual(closedStream);
+  expect(statusReads()).toBe(4);
   expect(api.writes()).toEqual(expectedWrite);
 });
 
