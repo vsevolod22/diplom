@@ -1,8 +1,10 @@
 // Keep the read-only before/after checks on the implementations behind the original entry points.
 export const reportSources = Object.freeze([
   'tests-e2e/chat-browser-sources.mjs',
+  'src/pages/scans/detail/ScanReportBody/ScanReportBody.tsx',
   'src/pages/scans/detail/ScanReportTabs/ScanReportTabs.tsx',
   'src/pages/scans/detail/ScanStatusHeader/ScanStatusHeader.tsx',
+  'src/pages/scans/detail/scanDetailCoverage.ts',
   'src/pages/scans/detail/scanDetailPresentation.ts',
   'src/pages/scans/detail/scanDetailReadiness.ts',
   'src/pages/scans/detail/useDetailFocus.ts',
@@ -11,6 +13,7 @@ export const reportSources = Object.freeze([
   'src/pages/scans/detail/useReportAccess.ts',
   'src/pages/scans/detail/useReportNavigation.ts',
   'src/pages/scans/detail/useReportOverview.ts',
+  'src/pages/scans/detail/useScanDetail.ts',
   'src/shared/api/scans/responseBytes.ts',
   'src/shared/api/scans/githubFindingFields.ts',
   'src/shared/api/scans/llmChatSchemas.ts',

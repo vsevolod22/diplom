@@ -6,7 +6,6 @@ output is captured; only vetted metrics and normalized advisory evidence are emi
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import secrets
 import shutil
@@ -158,13 +157,20 @@ def scenario(evidence_path):
         'src/shared/api/scans/vulnAdvisory.ts',
         'src/features/scans/report/ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx',
         'src/pages/scans/ScanDetailPage.tsx',
+        'src/pages/scans/detail/ScanReportBody/ScanReportBody.tsx',
         'src/pages/scans/detail/ScanReportTabs/ScanReportTabs.tsx',
         'src/pages/scans/detail/ScanStatusHeader/ScanStatusHeader.tsx',
+        'src/pages/scans/detail/scanDetailCoverage.ts',
         'src/pages/scans/detail/scanDetailPresentation.ts',
         'src/pages/scans/detail/scanDetailReadiness.ts',
         'src/pages/scans/detail/useDetailFocus.ts',
         'src/pages/scans/detail/useDetailStatus.ts',
         'src/pages/scans/detail/useFindingsCategory.ts',
+        'src/pages/scans/detail/useReportAccess.ts',
+        'src/pages/scans/detail/useReportNavigation.ts',
+        'src/pages/scans/detail/useReportOverview.ts',
+        'src/pages/scans/detail/useScanDetail.ts',
+        'src/shared/utils/linkClick.ts',
         'src/pages/scans/ScanCreatePage.tsx',
         'server/deploy/compose.stand.yaml',
         'server/deploy/compose.stand.vuln.local.yaml',
