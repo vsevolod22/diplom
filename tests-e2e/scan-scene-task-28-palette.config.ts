@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { acceptedSiteAgreement } from './acceptedSiteAgreement';
 
@@ -11,6 +12,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL, browserName: 'chromium', storageState: acceptedSiteAgreement(baseURL) },
   webServer: {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
     command:
       'pnpm exec vite --config tests-e2e/scan-scene-task-28-palette.vite.config.ts --host 127.0.0.1 --port 4187 --strictPort',
     url: baseURL,

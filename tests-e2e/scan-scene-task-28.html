@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ScanScene</title>
+  </head>
+  <body class="scan-a1">
+    <main class="scan-shell__content"></main>
+    <script type="module">
+      import { createElement as h } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { ScanScene } from '/src/features/scans/ui/ScanScene/ScanScene.tsx';
+      import { MagicCard } from '/src/features/scans/ui/MagicCard/MagicCard.tsx';
+      import '/src/app/styles/index.css';
+      import '/src/features/scans/scan-a1.css';
+      import '/src/pages/scans/scan-detail-a1.css';
+
+      const variant = new URLSearchParams(location.search).get('variant');
+      const scene = h(ScanScene, { variant });
+      const layouts = {
+        list: h(
+          'section',
+          { className: 'scan-a1-list' },
+          h(
+            'div',
+            { className: 'scan-a1__intro-art' },
+            scene,
+            h('div', { className: 'scan-a1__intro-cta' }, 'Новая проверка'),
+          ),
+          h(MagicCard, null, h('a', { className: 'scan-a1__record-link', href: '#report' }, 'Открыть отчёт')),
+        ),
+        create: h('section', { className: 'scan-a1__create-hero' }, scene),
+        detail: h(
+          'section',
+          { className: 'scan-a1-detail' },
+          h('div', { className: 'scan-a1__detail-divider' }, scene),
+        ),
+      };
+      createRoot(document.querySelector('main')).render(layouts[variant]);
+    </script>
+  </body>
+</html>
