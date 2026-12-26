@@ -189,6 +189,7 @@ export const REVIEW_SOURCE = [
     'src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx',
     'src/features/report-summary/ui/SummaryPanelView/SummaryPanelView.tsx',
     ...summaryModelSources,
+    'src/shared/utils/linkClick.ts',
     ...chatModelSources,
     'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx',
     'src/shared/api/preferences/reportPreferences.ts',

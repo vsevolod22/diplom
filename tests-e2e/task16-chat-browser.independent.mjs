@@ -201,6 +201,7 @@ const productionPaths = [
   'src/shared/api/scans/cveDbMetadata.ts',
   'server/api/src/llm/history-delivery.ts',
   'server/api/src/llm/history-contract.ts',
+  'server/api/src/llm/report-contract.ts',
   'server/api/src/llm/history-sources.ts',
   'server/api/src/llm/prepared-request.ts',
   'tests-e2e/task16-chat-browser.mjs',

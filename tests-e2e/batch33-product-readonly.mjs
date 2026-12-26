@@ -6,6 +6,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
+import { reportSectionSources } from './chat-browser-sources.mjs';
 import {
   REVIEW_SOURCE as SHARED_TOOL_SOURCE,
   browserIo,
@@ -76,8 +77,8 @@ export const REVIEW_SOURCE = Object.freeze(
       'src/pages/scans/detail/useReportAccess.ts',
       'src/pages/scans/detail/useReportNavigation.ts',
       'src/pages/scans/detail/useReportOverview.ts',
-      'src/shared/utils/linkClick.ts',
       'src/features/scans/report/dependencyQuery.ts',
+      ...reportSectionSources,
       'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
       'src/features/scans/report/sections/VulnReport/VulnReport.tsx',
       'src/features/scans/report/sections/SbomReport/SbomReport.tsx',

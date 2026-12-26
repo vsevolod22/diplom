@@ -49,13 +49,7 @@ export const summaryModelSources = Object.freeze([
   'src/features/report-summary/model/useSummaryRequest.ts',
 ]);
 
-export const chatBrowserSources = Object.freeze([
-  ...reportSources,
-  ...chatModelSources,
-  ...summaryModelSources,
-  'src/features/advisory-translation/model/useTranslationRequest.ts',
-  'src/features/report-summary/ui/SummaryPanelView/SummaryPanelView.tsx',
-  'src/features/scans/report/model/reportPageSnapshot.ts',
+export const reportSectionSources = Object.freeze([
   'src/features/scans/report/sections/SbomReport/SbomPage/SbomPage.tsx',
   'src/features/scans/report/sections/SbomReport/sbomPageModel.ts',
   'src/features/scans/report/sections/SecretReport/SecretPage/SecretPage.tsx',
@@ -67,6 +61,16 @@ export const chatBrowserSources = Object.freeze([
   'src/features/scans/report/sections/VulnReport/model/useVulnReport.ts',
   'src/features/scans/report/sections/VulnReport/model/vulnPageSummary.ts',
   'src/features/scans/report/sections/useSectionPager.ts',
+]);
+
+export const chatBrowserSources = Object.freeze([
+  ...reportSources,
+  ...chatModelSources,
+  ...summaryModelSources,
+  'src/features/advisory-translation/model/useTranslationRequest.ts',
+  'src/features/report-summary/ui/SummaryPanelView/SummaryPanelView.tsx',
+  'src/features/scans/report/model/reportPageSnapshot.ts',
+  ...reportSectionSources,
   'src/features/scans/report/ui/CursorReportPager/ReportPageStatus/ReportPageStatus.tsx',
   'src/features/scans/report/ui/CursorReportPager/pageFailure.ts',
   'src/features/scans/report/ui/CursorReportPager/pageRequest.ts',
