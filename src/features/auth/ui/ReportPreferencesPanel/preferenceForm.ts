@@ -171,6 +171,8 @@ export function preferenceForm(state: FormState) {
   const leaveRisk =
     dirty || status === 'saving' || Boolean(submitted && (status === 'error' || status === 'loading'));
   const { needsConfirmation, confirmationLabel } = confirmation(selection, preferences, locked);
+  const missingConfirmation = needsConfirmation && !currentDraft?.confirmed;
+  const retry = unavailable || status === 'error';
 
   return {
     standalone,
@@ -183,7 +185,14 @@ export function preferenceForm(state: FormState) {
     leaveRisk,
     needsConfirmation,
     confirmationLabel,
-    missingConfirmation: needsConfirmation && !currentDraft?.confirmed,
+    missingConfirmation,
+    submitDisabled: disabled || checking || (locked && !retry) || missingConfirmation,
+    submitAction: retry || status === 'loading' ? 'read' : 'save',
+    submitLabel: checking
+      ? 'Проверяем настройки…'
+      : retry
+        ? 'Загрузить настройки'
+        : 'Сохранить настройки отчётов',
     ...messages(state, reconciled, selection, dirty),
   };
 }
