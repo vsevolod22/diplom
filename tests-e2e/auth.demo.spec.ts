@@ -767,15 +767,20 @@ test('/login: Retry-After shows the remaining time on click and expires without 
   await expect(notice).toHaveCount(0);
   await submit.click();
   await expect(notice).toContainText(/\b(9|10) с/);
-  await page.clock.fastForward(11_000);
+  // Run the ticks at the deadline and Sonner's exit frames before the next manual attempt.
+  await page.clock.runFor(11_000);
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toContainText(/снова|повторить/);
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
   await expect(main(page).getByRole('timer')).toHaveCount(0);
   expect(api.writes()).toEqual([submitted('login', credentials)]);
   await submit.click();
   await expect.poll(() => api.writes()).toHaveLength(2);
+  await expect(submit).toBeEnabled();
+  expect(api.requests.at(-1)?.key).toBe(me);
   await page.clock.runFor(800);
   await expect(notice).toHaveCount(1);
   await expect(notice).toContainText(/(19|20) с/);
+  expect(api.writes()).toEqual([submitted('login', credentials), submitted('login', credentials)]);
 });
 
 test('/login: successful POST without verified session must not redirect', async ({ page, api }) => {
