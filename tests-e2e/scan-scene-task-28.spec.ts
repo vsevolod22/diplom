@@ -1,7 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { expectDemo, inspectScene, routes, test } from './scan-scene-task-28.fixture';
+import { expectDemo, inspectScene, openScene, routes, test } from './scan-scene-task-28.fixture';
+
+const baseline = process.env.SCENE_BASELINE === '1';
+// Keep new reference captures separate from the historical screenshots in docs.
+const output = 'test-results/scan-scene-task-28';
 
 test('320px long image name wraps within the record on the way from create to report', async ({ page }) => {
+  test.skip(baseline, 'Capture only the three reference scenes at each width');
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/demo/scans/new');
   await expectDemo(page, routes[1]);
@@ -74,11 +79,23 @@ async function checkCard(page: Page, reduced: boolean) {
 }
 
 for (const width of [320, 375, 1280]) {
+  if (baseline) {
+    for (const route of routes) {
+      test(`ScanScene ${route.variant} ${width}: baseline`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const scene = await openScene(page, route);
+        await scene.screenshot({ path: `${output}/before-${route.variant}-${width}.png` });
+      });
+    }
+
+    continue;
+  }
+
   for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     for (const route of routes) {
       const { variant, path } = route;
       const name = `${variant} ${width} ${reducedMotion}`;
-      const output = 'test-results/scan-scene-task-28';
       test(`ScanScene ${name}: static geometry`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ reducedMotion });

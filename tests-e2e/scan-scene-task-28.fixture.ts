@@ -32,10 +32,18 @@ export const routes = [
 ] as const;
 type SceneRoute = (typeof routes)[number];
 
-export async function inspectScene(page: Page, { variant, emphasis }: SceneRoute) {
+export async function openScene(page: Page, { variant }: SceneRoute) {
   await page.goto(`/tests-e2e/scan-scene-task-28.html?variant=${variant}`);
   const scene = page.locator(`.scan-a1__scene--${variant}`);
   await expect(scene).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+  return scene;
+}
+
+export async function inspectScene(page: Page, route: SceneRoute) {
+  const { variant, emphasis } = route;
+  const scene = await openScene(page, route);
   await expect(scene).toHaveAttribute('aria-hidden', 'true');
   await expect(scene.locator('.scan-a1__passport-title strong')).toHaveText(emphasis);
   const art = scene.locator(`[data-scan-scene-art="${variant}"]`);
@@ -44,7 +52,6 @@ export async function inspectScene(page: Page, { variant, emphasis }: SceneRoute
   await expect(scene.locator('canvas, button, a, input, [tabindex], [role], [data-scan-glow]')).toHaveCount(
     0,
   );
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const before = await art.boundingBox();
   const geometry = await scene.evaluate(async (root) => {
     await new Promise(requestAnimationFrame);
