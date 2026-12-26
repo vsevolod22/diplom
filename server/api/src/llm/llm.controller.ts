@@ -7,6 +7,7 @@ import type { SummaryPublication } from './summary-result-cache.js';
 import { chatRepresentation } from './history-delivery.js';
 import {
   historyResponse,
+  releaseLlmResponse,
   safeLlmOperation,
   watchDisconnect,
   writeChatDelivery,
@@ -121,8 +122,7 @@ export class LlmController {
         writeLlmJson(res, result);
       }
     } finally {
-      result?.release?.();
-      detach();
+      releaseLlmResponse(result, detach);
     }
   }
 }

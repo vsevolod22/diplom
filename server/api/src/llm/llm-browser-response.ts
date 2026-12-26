@@ -19,6 +19,15 @@ export function watchDisconnect(req: IncomingMessage, res: ServerResponse) {
   };
 }
 
+// Keep disconnects observable until release, even if the writer failed.
+export function releaseLlmResponse(result: Pick<HistoryResult, 'release'> | undefined, detach: () => void) {
+  try {
+    result?.release?.();
+  } finally {
+    detach();
+  }
+}
+
 // Keep the exception instance: diagnostics and GitHub usage are bound to its identity.
 export async function safeLlmOperation<T>(operation: () => T): Promise<Awaited<T>> {
   try {

@@ -19,6 +19,7 @@ import { markGitHubAttemptUsage } from '../llm/github-attempt-usage.js';
 import { LlmService } from '../llm/llm.service.js';
 import {
   historyResponse,
+  releaseLlmResponse,
   safeLlmOperation,
   watchDisconnect,
   writeChatDelivery,
@@ -98,8 +99,7 @@ export class GitHubChatController {
 
       throw failure;
     } finally {
-      result?.release?.();
-      detach();
+      releaseLlmResponse(result, detach);
     }
   }
 }

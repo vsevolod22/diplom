@@ -2,7 +2,12 @@ import { Body, Controller, Get, Inject, Param, Post, Query, Req, Res } from '@ne
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrowserRequest } from './browser-identity.js';
 import { LlmService } from './llm.service.js';
-import { safeLlmOperation, watchDisconnect, writeLlmJson } from './llm-browser-response.js';
+import {
+  releaseLlmResponse,
+  safeLlmOperation,
+  watchDisconnect,
+  writeLlmJson,
+} from './llm-browser-response.js';
 import type { TranslationResult } from './translation.service.js';
 
 // Registered exclusively by PublicImageModule, not the legacy LlmModule.
@@ -37,8 +42,7 @@ export class TranslationController {
       result = await safeLlmOperation(() => this.llm.translation().generate(req, scanId, body, signal));
       await safeLlmOperation(() => writeLlmJson(res, result!));
     } finally {
-      result?.release?.();
-      detach();
+      releaseLlmResponse(result, detach);
     }
   }
 }
