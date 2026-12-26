@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { lstat, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { TextDecoder } from 'node:util';
+import { trackTrivy } from './trivy-lifecycle.js';
 import type { Job } from '../ledger/ledger-scans.js';
 import {
   preflightVulnDbBundle,
@@ -147,75 +147,34 @@ export async function scanVulnPinned(
 
       return;
     }
-    let closed = false;
-    let killed = false;
-    let timedOut = false;
-    let cancelled = false;
-    let bytes = 0;
-    const chunks: Buffer[] = [];
-    let fallback: ReturnType<typeof setTimeout> | undefined;
-    const kill = () => {
-      if (killed) {
-        return;
-      }
-
-      killed = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* close or fallback still required */
-      }
-      fallback = setTimeout(() => lifecycle.stopWorker(), 2000);
-    };
-    const abort = () => {
-      cancelled = true;
-      kill();
-      lifecycle.stopWorker();
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, options.timeoutMs);
-    const finish = (result: VulnScanResult) => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-      clearTimeout(timer);
-      clearTimeout(fallback);
-      options.signal?.removeEventListener('abort', abort);
-      resolve(result);
-    };
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (killed) {
-        return;
-      }
-
-      bytes += chunk.length;
-
-      if (bytes > MAX_REPORT_BYTES) {
-        kill();
-      } else {
-        chunks.push(chunk);
-      }
+    const run = trackTrivy<VulnScanResult>(child, options, {
+      maxBytes: MAX_REPORT_BYTES,
+      initiallyCancelled: false,
+      killChild: () => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* close or fallback still required */
+        }
+      },
+      stopWorker: () => lifecycle.stopWorker(),
+      fail,
+      resolve,
     });
     child.on('error', () => {
-      if (!closed) {
-        kill();
+      if (!run.isClosed()) {
+        run.kill();
       }
     });
     child.on('close', async (code) => {
-      clearTimeout(timer);
-      clearTimeout(fallback);
+      run.clearTimers();
 
-      if (cancelled || timedOut || killed || code !== 0 || !child.stdout) {
-        return finish(fail(timedOut));
+      if (run.finishIfFailed(code)) {
+        return;
       }
 
       try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes));
-        const findings = parseVulnFindings(JSON.parse(text) as unknown, image, job.platform);
+        const findings = parseVulnFindings(run.readReport(), image, job.platform);
         const after = (await lifecycle.preflight({ ...options.trust, directory: options.releaseDir, policy }))
           .identity;
 
@@ -224,12 +183,12 @@ export async function scanVulnPinned(
           !(await sameMountedDb(options.releaseDir, options.cacheDir)) ||
           options.signal?.aborted
         ) {
-          return finish(fail());
+          return run.finish(fail());
         }
 
         const checkedAt = Date.now();
         const dbPolicy = evaluateDbPolicy(after, policy, checkedAt);
-        finish({
+        run.finish({
           ok: true,
           findings,
           scannerVersion: '0.69.3',
@@ -238,18 +197,10 @@ export async function scanVulnPinned(
             : {}),
         });
       } catch {
-        finish(fail());
+        run.finish(fail());
       }
     });
 
-    if (options.signal?.aborted) {
-      abort();
-    } else {
-      options.signal?.addEventListener('abort', abort, { once: true });
-    }
-
-    if (options.signal?.aborted && !cancelled) {
-      abort();
-    }
+    run.listenForAbort(options.signal?.aborted);
   });
 }

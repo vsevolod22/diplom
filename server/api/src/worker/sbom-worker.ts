@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { TextDecoder } from 'node:util';
+import { trackTrivy } from './trivy-lifecycle.js';
 import type { Job } from '../ledger/ledger.js';
 import { parseImageSbom, type ImageSbom } from './cyclonedx-components.js';
 
@@ -73,79 +73,27 @@ export function scanSbomPinned(
 
       return;
     }
-    let closed = false;
-    let killed = false;
-    let timedOut = false;
-    let cancelled = options.signal?.aborted ?? false;
-    let bytes = 0;
-    const chunks: Buffer[] = [];
-    let fallback: ReturnType<typeof setTimeout> | undefined;
-    const kill = () => {
-      if (killed) {
-        return;
-      }
-
-      killed = true;
-      child.kill('SIGKILL');
-      // A descendant may hold stdout open after exit; terminate the isolated container.
-      fallback = setTimeout(() => lifecycle.stopWorker(), 2000);
-    };
-    const abort = () => {
-      cancelled = true;
-      kill();
-      lifecycle.stopWorker();
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, options.timeoutMs);
-    const finish = (result: SbomScanResult) => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-      clearTimeout(timer);
-      clearTimeout(fallback);
-      options.signal?.removeEventListener('abort', abort);
-      resolve(result);
-    };
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (killed) {
-        return;
-      }
-
-      bytes += chunk.length;
-
-      if (bytes > MAX_SBOM_BYTES) {
-        kill();
-      } else {
-        chunks.push(chunk);
-      }
+    const run = trackTrivy<SbomScanResult>(child, options, {
+      maxBytes: MAX_SBOM_BYTES,
+      initiallyCancelled: options.signal?.aborted ?? false,
+      killChild: () => child.kill('SIGKILL'),
+      stopWorker: () => lifecycle.stopWorker(),
+      fail,
+      resolve,
     });
-    child.on('error', kill);
+    child.on('error', run.kill);
     child.on('close', (code) => {
-      if (cancelled || timedOut || killed || code !== 0 || !child.stdout) {
-        return finish(fail(timedOut));
+      if (run.finishIfFailed(code)) {
+        return;
       }
 
       try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes));
-        const sbom = parseImageSbom(JSON.parse(text) as unknown, image, job.platform);
-        finish({ ok: true, sbom, scannerVersion: '0.69.3' });
+        const sbom = parseImageSbom(run.readReport(), image, job.platform);
+        run.finish({ ok: true, sbom, scannerVersion: '0.69.3' });
       } catch {
-        finish(fail());
+        run.finish(fail());
       }
     });
-
-    if (cancelled) {
-      abort();
-    } else {
-      options.signal?.addEventListener('abort', abort, { once: true });
-    }
-
-    if (options.signal?.aborted && !cancelled) {
-      abort();
-    }
+    run.listenForAbort();
   });
 }
