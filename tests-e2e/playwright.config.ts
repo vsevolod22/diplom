@@ -26,7 +26,7 @@ export default defineConfig({
   webServer: {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     command:
-      'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4178 --strictPort',
+      'pnpm exec vite --config tests-e2e/browser-regression.vite.config.ts --host 127.0.0.1 --port 4178 --strictPort',
     url: baseURL,
     reuseExistingServer: false,
     timeout: 30000,
