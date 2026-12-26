@@ -242,10 +242,13 @@ for (const width of [320, 375, 1280]) {
       const overview = page.locator('.scan-report-overview');
       const pager = vuln.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' });
       await expect(vuln.getByText('Строки 1–7')).toBeVisible();
-      await pager.getByRole('button', { name: 'Следующая страница' }).click();
-      await expect(vuln.getByRole('alert')).toContainText('Показана предыдущая подтверждённая страница');
+      const advance = pager.getByRole('button', { name: 'Следующая страница' });
+      await advance.click();
+      await expect(page.getByText('Уязвимости: Не удалось загрузить страницу.')).toBeVisible();
+      await expect(vuln.getByRole('status')).toContainText('Показана предыдущая страница');
+      await expect(vuln.getByText(vulnRows[0].cveId, { exact: true })).toBeVisible();
       await expect(vuln.getByText('Строки 1–7')).toBeVisible();
-      await vuln.getByRole('button', { name: 'Повторить загрузку Уязвимости' }).click();
+      await advance.click();
       await expect(vuln.getByText('Строки 8–14')).toBeVisible();
 
       const high = vuln.getByRole('button', { name: 'Высокие и критические' });
@@ -255,7 +258,7 @@ for (const width of [320, 375, 1280]) {
       await expect(vuln.getByText('Строки 1–7')).toBeVisible();
       await expect(high).toBeFocused();
       await expect(high).toHaveAttribute('aria-pressed', 'true');
-      await expect(vuln.getByText(/отсутствие Node-пакетов не доказано/)).toBeVisible();
+      await expect(vuln.getByText(/Отчёт не подтверждает, что таких пакетов в образе нет/)).toBeVisible();
       await expect(overview.getByText('30', { exact: true })).toHaveCount(3);
 
       const category = findings.getByRole('combobox', { name: 'Показать находки', exact: true });
@@ -268,7 +271,7 @@ for (const width of [320, 375, 1280]) {
       } finally {
         release();
       }
-      await expect(vuln.getByText(/По выбранному фильтру находок нет/)).toBeVisible();
+      await expect(vuln.getByText('По фильтру «Опасность неизвестна» ничего не найдено.')).toBeVisible();
       await expect(category).toBeFocused();
       await expect(pager).toHaveCount(0);
 
@@ -279,10 +282,13 @@ for (const width of [320, 375, 1280]) {
       await expect(sbomSection(findings)).toBeVisible();
       await openFilters(secret);
       const rule = secret.getByRole('textbox', { name: 'Код правила' });
+      const rows = secret.locator('.report-v2__secret-findings > li');
+      await expect(rows.first()).toBeVisible();
       await rule.fill('NO_MATCH');
       await rule.press('Enter');
-      await expect(secret.getByText('По выбранному фильтру находок нет.')).toBeVisible();
+      await expect(secret.getByText('Совпадений во всём отчёте Возможные секреты: 0')).toBeVisible();
       await expect(secret.getByText('Полный итог Возможные секреты: 30')).toBeVisible();
+      await expect(rows).toHaveCount(0);
       await expect(rule).toBeFocused();
       await noOverflow(page);
       expect(blocked).toEqual([]);
@@ -349,7 +355,8 @@ for (const width of [320, 375, 1280]) {
       await expect(list).toBeHidden();
       await search.fill('missing-package');
       await search.press('Enter');
-      await expect(sbom.getByText('Пакетов с такими параметрами нет. Измените фильтр.')).toBeVisible();
+      await expect(sbom.getByText('По фильтрам пакеты не найдены.')).toBeVisible();
+      await expect(sbom.getByText('Совпадений во всём отчёте Пакеты: 0')).toBeVisible();
       await expect(sbom.getByText('Полный итог Пакеты: 30')).toBeVisible();
       await noOverflow(page);
       expect(blocked).toEqual([]);
@@ -362,18 +369,23 @@ for (const width of [320, 375, 1280]) {
       const vuln = vulnSection(findings);
       const secret = secretSection(findings);
       const sbom = sbomSection(findings);
-      await expect(vuln.getByText('Не удалось проверить уязвимости', { exact: true })).toBeVisible();
-      await expect(secret.getByText('В выполненной проверке секретов находок нет.')).toBeVisible();
+      const overview = page.getByRole('region', { name: 'Итоги проверки', exact: true });
+      const result = (label: string) =>
+        overview
+          .locator('dl > div')
+          .filter({ has: page.getByText(label, { exact: true }) })
+          .getByRole('definition');
+      await expect(vuln.getByRole('status')).toHaveText('Сбой · не проверено');
+      await expect(vuln.getByText(/База уязвимостей недоступна/)).toBeVisible();
+      await expect(result('Уязвимости пакетов')).toContainText('Не удалось проверить');
+      await expect(result('Возможные секреты')).toHaveText('0 находок');
+      await expect(secret.getByText('Совпадений во всём отчёте Возможные секреты: 0')).toBeVisible();
       await expect(vuln.getByRole('button', { name: 'Все уровни' })).toHaveCount(0);
       await sbom.locator(':scope > summary').click();
-      await expect(
-        sbom.getByText('Состав образа ещё не подтверждён; число пакетов неизвестно.'),
-      ).toBeVisible();
+      await expect(sbom.getByText('Состав пакетов пока недоступен.')).toBeVisible();
+      await expect(result('Состав образа')).toHaveText('Результат неизвестен');
       await expect(sbom.getByText('Фильтры и сортировка · Пакеты')).toHaveCount(0);
-      await page
-        .locator('.scan-report-overview')
-        .getByRole('link', { name: 'Что осталось непроверенным' })
-        .click();
+      await overview.getByRole('link', { name: 'Что осталось непроверенным' }).click();
       const coverage = page.getByRole('complementary', { name: 'Границы отчёта', exact: true });
       await expect(coverage.locator('#scan-a1-coverage').locator('..')).toHaveAttribute('open');
       await expect(

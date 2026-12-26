@@ -526,7 +526,10 @@ test('eligibility retry stays focused while pending and never submits the create
     await expect(input).toBeFocused();
     await page.keyboard.insertText('nginx:1.24');
     await page.keyboard.press('Enter');
-    await expect(form.getByRole('alert')).toContainText('Не удалось проверить доступность');
+    const failure = page.locator('[data-sonner-toast][data-type="error"]');
+    await expect(failure).toHaveText('Не удалось проверить доступность.');
+    await expect(failure).toBeVisible();
+    expect(reads).toBe(1);
     const next = form.getByRole('button', { name: 'К подтверждению' });
     await tabTo(page, next);
     await page.keyboard.press('Enter');
@@ -535,16 +538,21 @@ test('eligibility retry stays focused while pending and never submits the create
     await expect(form.getByRole('checkbox', { name: /Подтверждаю выбранный образ/ })).toHaveCount(0);
     const retry = form.getByRole('button', { name: 'Повторить проверку доступности' });
     await expect(retry).toBeFocused();
+    await expect(retry).toHaveAccessibleDescription(
+      'Не удалось проверить доступность. В этой попытке запрос запуска не отправлен.',
+    );
     await page.keyboard.press('Enter');
     await expect.poll(() => reads).toBe(2);
     const checking = form.getByRole('button', { name: 'Проверка доступности…' });
     await expect(checking).toBeDisabled();
+    await expect(checking).toHaveAttribute('aria-busy', 'true');
     await expect(checking).toBeFocused();
     await page.keyboard.press('Enter');
     release();
     const launch = form.getByRole('button', { name: 'Запустить проверку' });
     await expect(launch).toBeEnabled();
     await expect(launch).toBeFocused();
+    await expect(failure).toHaveCount(0);
     await expect(form.getByRole('alert')).toHaveCount(0);
     const button = await launch.boundingBox();
     expect(button?.height).toBeGreaterThanOrEqual(44);

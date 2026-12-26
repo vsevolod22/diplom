@@ -428,7 +428,7 @@ const reportLink = (page: Page, id: string) =>
 const sbomSection = (page: Page) => page.getByLabel('Пакеты SBOM', { exact: true });
 const sbomExport = (page: Page) =>
   page.getByRole('button', { name: 'Скачать полный SBOM (JSON)', exact: true });
-const unavailableReport = 'Не удалось загрузить отчёт.';
+const unavailableReport = 'Не удалось загрузить статус проверки.';
 
 async function mockPrivateReports(context: BrowserContext, baseURL: string | undefined) {
   expect(baseURL).toBe('http://127.0.0.1:4179');
@@ -830,8 +830,8 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await expect(page.getByRole('region', { name: 'Запись из SBOM' })).toContainText('2.0.0');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goBack();
-  await page.getByRole('button', { name: 'По пакетам' }).click();
-  await packages.locator('summary').filter({ hasText: 'npm / example-web' }).click();
+  await expect(byPackage).toHaveAttribute('aria-pressed', 'true');
+  await expect(changesOnly).toBeChecked();
   await packages.getByRole('link', { name: 'Открыть результаты CVE в отчёте B' }).click();
   await expect(page).toHaveURL(`/demo/scans/${compareDemoIds.b}#scan-report-vulnerabilities`);
   await expect(page.getByRole('heading', { name: 'Уязвимости', exact: true })).toBeFocused();
@@ -1146,15 +1146,19 @@ test('comparison picks distinct checks with the same digest at 320 px and submit
   const bChoice = choice(page, 'B');
   await submit.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toHaveText('Выберите проверки A и B.');
+  const errorA = 'Выберите исходную проверку A.';
+  const errorB = 'Выберите повторную проверку B.';
+  await expect(page.getByRole('alert')).toHaveText([errorA, errorB]);
   await expect(aChoice).toBeFocused();
-  await expect(aChoice).toHaveAccessibleDescription('Выберите проверки A и B.');
+  await expect(aChoice).toHaveAccessibleDescription(errorA);
+  await expect(aChoice).toHaveAttribute('aria-invalid', 'true');
+  await expect(bChoice).toHaveAccessibleDescription(errorB);
   await expect(bChoice).toHaveAttribute('aria-invalid', 'true');
 
   await chooseScan(page, 'A', compareDemoIds.a);
   await submit.click();
   await expect(bChoice).toBeFocused();
-  await expect(bChoice).toHaveAccessibleDescription('Выберите повторную проверку B.');
+  await expect(bChoice).toHaveAccessibleDescription(errorB);
   await expect(aChoice).not.toHaveAttribute('aria-invalid');
 
   await page.keyboard.press('Enter');
@@ -1271,13 +1275,14 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await fillPackage(impact, '1.0.0');
   await impact.getByRole('button', { name: 'Проверить пакет' }).press('Enter');
   const results = page.getByRole('region', { name: 'Результаты поиска пакета' });
-  await expect(results.getByRole('region', { name: 'Версия найдена (1)' })).toContainText(a.status.digest);
-  await expect(results.getByRole('region', { name: 'Не найдена в проверенном SBOM (1)' })).toContainText(
-    b.status.digest,
-  );
-  await expect(results.getByRole('region', { name: 'Нет достоверного SBOM (1)' })).toContainText(
-    unknownImage,
-  );
+  const expectImage = async (group: string, image: string) => {
+    const row = results.getByRole('region', { name: group, exact: true }).getByTitle(image, { exact: true });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(`${image.split('@sha256:')[1].slice(0, 10)}…`);
+  };
+  await expectImage('Версия найдена (1)', a.sbom.image);
+  await expectImage('Не найдена в проверенном SBOM (1)', b.sbom.image);
+  await expectImage('Нет достоверного SBOM (1)', unknownImage);
   expect(await noOverflow()).toBe(true);
 
   await impact.getByRole('button', { name: 'Сохранить в лист проверки' }).click();
@@ -1346,11 +1351,15 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   ]);
   const exportEvidence = decision.getByRole('button', { name: 'Скачать JSON-паспорт' });
   await expect(exportEvidence).toBeVisible();
-  const [download] = await Promise.all([page.waitForEvent('download'), exportEvidence.press('Enter')]);
-  expect(download.suggestedFilename()).toBe('evidence-v1.json');
-  const downloadPath = await download.path();
-  expect(downloadPath).not.toBeNull();
-  const bytes = await readFile(downloadPath!, 'utf8');
+  const downloadEvidence = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), exportEvidence.press('Enter')]);
+    expect(download.suggestedFilename()).toBe('evidence-v1.json');
+    const downloadPath = await download.path();
+    expect(downloadPath).not.toBeNull();
+
+    return readFile(downloadPath!, 'utf8');
+  };
+  const bytes = await downloadEvidence();
   const exported = parseReleaseEvidence(JSON.parse(bytes));
   expect(bytes).toBe(serializeReleaseEvidence(exported));
   expect(exported).toMatchObject({
@@ -1366,12 +1375,21 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
 
   await chooseScan(page, 'B', compareDemoIds.reassessment);
   await expect(page).toHaveURL(appliedPair);
-  await expect(copySummary).toHaveCount(0);
-  await expect(exportEvidence).toHaveCount(0);
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
   await expect(decision.getByText('USER в B: root.', { exact: true })).toBeVisible();
   expect(await readClipboardWrites()).toEqual(writes);
+  // Until submission, both actions must still use the applied pair.
+  await copySummary.press('Enter');
+  expect(await readClipboardWrites()).toEqual([...writes, writes[0]]);
+  expect(await downloadEvidence()).toBe(bytes);
   expect(await noOverflow()).toBe(true);
+
+  await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
+  await expect(page).toHaveURL(pair(compareDemoIds.b, compareDemoIds.reassessment, true));
+  await expect(page.getByRole('link', { name: 'Посмотреть переоценку той же сборки' })).toBeVisible();
+  await expect(decision).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скопировать сводку проверки релиза' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скачать JSON-паспорт' })).toHaveCount(0);
 
   await page.goto(pair(compareDemoIds.a, compareDemoIds.partial, true));
   await expect(coverageRule.getByText('INDETERMINATE', { exact: true })).toBeVisible();

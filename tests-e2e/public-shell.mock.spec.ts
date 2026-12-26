@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-const homeTitle = /ОБРАЗ НЕ ЗНАЧИТ БЕЗОПАСНО/;
+const homeTitle = /^ПРОВЕРЬТЕ СВОЙ ОБРАЗ ДО ЗАПУСКА\.$/;
 const notFoundTitle = 'Страница не найдена';
 const demoReport = '/demo/scans/partial-demo';
 const footer = (page: Page) => page.getByRole('navigation', { name: 'Навигация внизу страницы' });
@@ -10,10 +10,10 @@ async function expectNoPageOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
 }
 
-async function expectKeyboardFocus(link: Locator) {
+async function expectKeyboardFocus(link: Locator, outlineWidth = '3px') {
   await expect(link).toBeFocused();
   await expect(link).toHaveCSS('outline-style', 'solid');
-  await expect(link).toHaveCSS('outline-width', '3px');
+  await expect(link).toHaveCSS('outline-width', outlineWidth);
   await expect(link).toBeInViewport({ ratio: 1 });
 }
 
@@ -124,6 +124,8 @@ test('keyboard can skip navigation, open the approach and use the footer', async
   await page.keyboard.press('Tab');
   await expectKeyboardFocus(page.getByRole('link', { name: 'Проверить образ' }).first());
   await page.keyboard.press('Tab');
+  await expectKeyboardFocus(page.getByRole('link', { name: 'Проверить код на GitHub' }).first());
+  await page.keyboard.press('Tab');
   await expectKeyboardFocus(page.getByRole('link', { name: 'Пример отчёта' }).first());
   await page.keyboard.press('Tab');
   await expectKeyboardFocus(approach);
@@ -143,9 +145,9 @@ test('keyboard can skip navigation, open the approach and use the footer', async
   await expect(home).toHaveAttribute('aria-current', 'page');
   await home.focus();
   await page.keyboard.press('Tab');
-  await expectKeyboardFocus(history);
+  await expectKeyboardFocus(history, '2px');
   await page.keyboard.press('Tab');
-  await expectKeyboardFocus(demo);
+  await expectKeyboardFocus(demo, '2px');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/demo\/scans$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Примеры проверок' })).toBeVisible();
@@ -749,9 +751,26 @@ test('GitHub comparison keeps the two reports editable and explains unmatched lo
   const candidate = page.getByRole('combobox', { name: 'Стало — второй отчёт' });
   const swap = page.getByRole('button', { name: 'Поменять местами' });
   const result = page.getByRole('region', { name: 'Результаты сравнения' });
-  await expect(baseline).toContainText('aaaaaaaa');
-  await expect(candidate).toContainText('bbbbbbbb');
-  await expect(page.getByText(/По времени проверки: Было:/)).toBeVisible();
+  for (const [field, scan] of [
+    [baseline, firstScan],
+    [candidate, secondScan],
+  ] as const) {
+    const sha = scan.commitUrl.slice(-40);
+    await expect(field).toHaveText(`${sha.slice(0, 12)} · example/comparison`);
+    const date = await page.evaluate(
+      (value) =>
+        new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(value)),
+      scan.createdAt,
+    );
+    await field.press('Space');
+    const selected = page.getByRole('option', { selected: true });
+    await expect(selected).toBeVisible();
+    await expect(selected).toContainText(
+      `${sha} · example/comparison · Частичный результат · проверка от ${date}`,
+    );
+    await page.keyboard.press('Escape');
+    await expect(field).toBeFocused();
+  }
   await expectNoPageOverflow(page);
   expect((await swap.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 
@@ -1019,7 +1038,7 @@ test('a late launch receipt preserves the tag and prepares the exact build witho
   await page.reload();
   await expect(titleTarget).toContainText(imageReference);
   await page.getByRole('link', { name: 'Повторить проверку…' }).click();
-  await expect(page).toHaveURL('/scans/new');
+  await expect(page).toHaveURL(`/scans/new?repeat=${scanId}`);
   await expect(page.getByText(`Выбранный адрес: ${target}`, { exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /Состав образа/ })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /Подтверждаю выбранный образ/ })).toHaveCount(0);

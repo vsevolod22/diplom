@@ -257,23 +257,21 @@ for (const width of [375, 1280]) {
 
     phase = 'partial';
     await page.reload();
-    const terminalSummary = page.getByText('Подробности · ход завершённой проверки', { exact: true });
+    const terminalSummary = page.locator('summary').filter({ hasText: /^Ход проверки$/ });
+    const overview = page.getByRole('region', { name: 'Итоги проверки', exact: true });
+    await expect(overview.getByText(/Не удалось проверить/)).toBeVisible();
+    await expect(overview.getByRole('link', { name: 'Что осталось непроверенным' })).toBeVisible();
     await expect(terminalSummary.locator('..')).not.toHaveAttribute('open');
     await terminalSummary.click();
     await expect(progress()).toHaveAttribute('data-state', 'partial');
     await expect(progress()).not.toContainText('100%');
     await terminalSummary.click();
     await expect(terminalSummary.locator('..')).not.toHaveAttribute('open');
-    // The user must see incompleteness before opening any technical disclosure.
-    await expect(
-      page.getByText(/неполны|неполный|не все проверки|не удалось выполнить/i).first(),
-    ).toBeVisible();
     await noOverflow();
 
     phase = 'completed';
     await page.reload();
     await expect(terminalSummary.locator('..')).not.toHaveAttribute('open');
-    const overview = page.getByRole('region', { name: 'Есть находки для проверки', exact: true });
     const vulnCount = overview
       .locator('dl > div')
       .filter({ has: page.getByText('Уязвимости пакетов', { exact: true }) });
@@ -341,12 +339,19 @@ for (const width of [375, 1280]) {
 
     const row = vulnerabilities.locator('.scan-vuln-row').first();
     await expect(row).toBeVisible();
-    await expect(row.getByText(/риск|опас|может|угроз|уязвим/i).first()).toBeVisible();
+    await expect(row.getByText(/Оценка в отчёте: высокая/i)).toBeVisible();
+    await expect(row.getByText(/Описание причины не сохранено/)).toBeVisible();
     await expect(
       row.getByText(/обновите|обновить|проверьте|замените|пересоберите|сверьте/i).first(),
     ).toBeVisible();
     await expect(row.locator('details[open]')).toHaveCount(0);
-    await expect(row.getByText(`ID находки: ${findings[0].findingId}`, { exact: true })).not.toBeVisible();
+    await expect(row).not.toContainText(findings[0].findingId);
+    const details = page.getByRole('dialog', { name: `Подробности находки · ${findings[0].packageName}` });
+    await expect(details).toBeHidden();
+    await row.getByRole('button', { name: 'Подробности находки' }).click();
+    await expect(details.getByText(`ID находки: ${findings[0].findingId}`, { exact: true })).toBeVisible();
+    await details.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(details).toBeHidden();
     await noOverflow();
 
     const filterSummary = vulnerabilities.getByText('Фильтры и сортировка · Уязвимости', { exact: true });
@@ -387,13 +392,17 @@ for (const width of [375, 1280]) {
     await expect(ai.getByRole('status')).toContainText('Сохранённого ИИ-разбора пока нет.');
     const consentName = 'Включить авторазбор OpenAI';
     const consent = ai.getByRole('button', { name: consentName, exact: true });
-    const consentHelp = /Включение разрешает авторазбор только для показанных OpenAI/;
+    const consentHelp = 'Платный запрос в OpenAI. Авторазбор применяется и к новым проверкам.';
     await expect(consent).toBeVisible();
     await expect(consent).toBeEnabled();
-    await expect(
-      ai.getByText('Запросы к провайдеру платные; расчёт расходов — оценка, не счёт.', { exact: true }),
-    ).toBeVisible();
     await expect(ai.getByText(consentHelp)).toBeVisible();
+    await ai.getByRole('button', { name: 'Условия запроса' }).click();
+    const terms = page.getByRole('dialog', { name: 'Условия платного запроса · OpenAI' });
+    await expect(terms.getByText('Расходы — оценка, не счёт.')).toBeVisible();
+    await expect(
+      terms.getByText(/Согласие действует только для указанных провайдера и версии условий/),
+    ).toBeVisible();
+    await terms.getByRole('button', { name: 'Закрыть' }).click();
     await keyboardTo(consent);
     await expect(consent).toBeFocused();
     await expect(consent).toHaveAccessibleDescription(consentHelp);
@@ -403,9 +412,8 @@ for (const width of [375, 1280]) {
     expect(pageErrors).toEqual([]);
     foreignOwner = true;
     await page.reload();
-    await expect(
-      page.getByRole('alert').filter({ hasText: 'Его существование и доступность не подтверждены' }),
-    ).toBeVisible();
+    await expect(page.getByText('Не удалось загрузить отчёт.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText(findings[0].packageName);
     await expect(page.locator('.scan-report-overview')).toHaveCount(0);
     await expect(page.locator('.scan-vuln-row')).toHaveCount(0);
     await expect(page.getByRole('button', { name: consentName, exact: true })).toHaveCount(0);
