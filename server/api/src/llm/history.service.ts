@@ -1,56 +1,43 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException, HttpException, ServiceUnavailableException } from '@nestjs/common';
+import type { AuthStore } from '../auth/auth.store.js';
+import type { BrowserRequest, BrowserScanLocalOrigin } from './browser-identity.js';
 import {
-  ConflictException,
-  ForbiddenException,
-  HttpException,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { AuthStore, type SessionSnapshot } from '../auth/auth.store.js';
-import { originForRequest, tokenFrom } from '../auth/auth.controller.js';
-import type { Identity } from '../security/identity.js';
-import { browserIdentity, type BrowserRequest, type BrowserScanLocalOrigin } from './browser-identity.js';
+  openHistoryAccess,
+  type HistoryAccess,
+  type HistoryResult,
+  type PublicChatConsent,
+} from './history-access.js';
 import {
   HISTORY,
   SOURCE_HISTORY_NAMESPACE,
-  bytes,
   hashValue,
   historyConflict,
-  historyUnavailable,
-  invalidHistoryRequest,
   historyProjection,
   mutationInputHash,
   reportBinding,
   type ChatReply,
   type HistoryHead,
-  type ReportBinding,
 } from './history-contract.js';
-import { GITHUB_FULL_SUMMARY_SELECTOR } from './github-summary-context.js';
 import { PreparedContextCache, selectPreparedHistory } from './history-context.js';
 import { chatContext, chatTerms } from './chat-terms.js';
 import { ChatConsentRequired, chatRequest, decisionRequest, decisionSources } from './history-request.js';
-import {
-  chatContextKey,
-  requirePendingBinding,
-  verifiedFailedHead,
-  type AdmittedAttempt,
-} from './history-attempt.js';
-import { historyBodyParsed } from './history-ingress.js';
+import { chatContextKey, type AdmittedAttempt } from './history-attempt.js';
 import { HistoryRuntime } from './history-runtime.js';
 import { configError } from './openrouter-provider.js';
 import { resolveProviderRuntime, type LegacyProviderRuntime } from './provider-runtime.js';
-import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
 import type { LlmQuotaRuntime } from './quota-runtime.js';
 import type { QuotaLedger } from './quota-ledger.js';
 import { quotaUnavailable } from './quota-policy.js';
 import type { ReportContext, ReportReader } from './report-context.js';
 import { availableUsage } from './report-presentation.js';
-import type { IncomingMessage } from 'node:http';
 import type { ChatDelivery } from './history-delivery.js';
 import { markGitHubAttemptUsage } from './github-attempt-usage.js';
-import { abortDiagnostic, carryDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
+import { abortDiagnostic, carryDiagnostic, diagnose } from './provider-diagnostic.js';
 import {
   beginChatTurn,
+  dispatchChatTurn,
+  failChatTurn,
   reserveChatTurn,
   type ChatAttempt,
   type ChatMutation,
@@ -65,31 +52,12 @@ import {
 } from './history-chat-view.js';
 
 export { chatConsentSource } from './chat-terms.js';
+export type { HistoryResult };
 
-type Runtime = LegacyProviderRuntime;
-type Access = { request: BrowserRequest; identity: Identity; session: SessionSnapshot; mutation: boolean };
-export type HistoryResult = {
-  value: unknown;
-  write(action: () => void): void;
-  delivery?: ChatDelivery;
-  outputTokens?: number;
-  release?(): void;
-};
-type PublicChatConsent = { policyVersion: string; grantRevision: string };
 type ChatGeneration = ChatMutation & {
-  access: Access;
+  access: HistoryAccess;
   signal: AbortSignal;
   consent?: PublicChatConsent;
-};
-type ChatPublication =
-  | { kind: 'context'; policy: ProviderRuntimeSnapshot | null; publicPolicyVersion?: string; signal?: never }
-  | { kind: 'replay'; policy: ProviderRuntimeSnapshot; publicPolicyVersion?: string; signal: AbortSignal }
-  | { kind: 'delivery'; policy: ProviderRuntimeSnapshot; consent?: PublicChatConsent; signal: AbortSignal };
-
-const stopped = (signal: AbortSignal): never => {
-  const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-  stoppedDiagnostic(signal, error);
-  throw error;
 };
 
 export class HistoryService {
@@ -97,7 +65,7 @@ export class HistoryService {
   constructor(
     private readonly auth: AuthStore,
     private readonly reports: ReportReader,
-    private readonly providerRuntime: Runtime,
+    private readonly providerRuntime: LegacyProviderRuntime,
     private readonly quotas: LlmQuotaRuntime,
     private readonly acquire: (owner: string) => () => void,
     private readonly localOrigin: BrowserScanLocalOrigin = 'http://127.0.0.1:8080',
@@ -108,170 +76,31 @@ export class HistoryService {
       throw new ServiceUnavailableException({ errorCode: 'LLM_HISTORY_UNAVAILABLE' });
     }
   }
-  private readReport(identity: Identity, scanId: string, busyMs = HISTORY.busyMs): ReportContext {
-    return this.namespace === SOURCE_HISTORY_NAMESPACE
-      ? this.reports.readGitHubSummary(identity, scanId, GITHUB_FULL_SUMMARY_SELECTOR)
-      : this.reports.read(identity, scanId, busyMs);
-  }
   close() {
     this.runtime.close();
     this.cache.clear();
   }
-  private get requiresSavedConsent() {
-    return this.localOrigin === 'http://127.0.0.1:8081';
-  }
-  private requireSavedConsent(access: Access, consent: PublicChatConsent) {
-    const saved = this.auth.getChatConsent(access.session);
-
-    if (
-      saved.subject !== access.identity.subject ||
-      saved.policyVersion !== consent.policyVersion ||
-      saved.revision !== consent.grantRevision
-    ) {
-      throw new ChatConsentRequired();
-    }
-  }
-  private access(request: BrowserRequest, mutation = false): Access {
-    const base = browserIdentity(this.auth, request, false, this.localOrigin);
-
-    if (mutation) {
-      originForRequest(request);
-
-      if (!historyBodyParsed(request as IncomingMessage & BrowserRequest)) {
-        return invalidHistoryRequest();
-      }
-    }
-
-    const session = this.auth.sessionForToken(tokenFrom(request) ?? '');
-
-    if (!session || session.subject !== base.subject) {
-      throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
-    }
-
-    return {
-      request,
-      session,
-      mutation,
-      identity: { subject: base.subject, scope: [...base.scope, 'scan:read'] },
-    };
-  }
-  private guard<T>(access: Access, action: () => T, busyMs = 100): T {
-    return this.auth.guardSession(
-      access.session,
-      () => {
-        const current = browserIdentity(this.auth, access.request, false, this.localOrigin);
-
-        if (current.subject !== access.identity.subject) {
-          throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
-        }
-
-        return action();
-      },
-      Math.min(busyMs, HISTORY.busyMs),
-    );
-  }
-  private current(
-    access: Access,
-    report: ReportBinding,
-    policy?: ProviderRuntimeSnapshot | null,
-    signal?: AbortSignal,
-    publicPolicyVersion?: string,
-  ) {
-    if (signal?.aborted) {
-      return stopped(signal);
-    }
-
-    const freshPolicy = policy === undefined ? undefined : resolveProviderRuntime(this.providerRuntime);
-
-    if (policy !== undefined) {
-      if (
-        (freshPolicy?.version ?? null) !== (policy?.version ?? null) ||
-        freshPolicy?.provider !== policy?.provider ||
-        freshPolicy?.chatVersion !== policy?.chatVersion ||
-        freshPolicy?.chatEnabled !== policy?.chatEnabled
-      ) {
-        throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-      }
-    }
-
-    const fresh = this.readReport(access.identity, report.scanId, HISTORY.busyMs);
-
-    if (
-      !Object.entries(reportBinding(fresh)).every(
-        ([key, value]) => (report as Record<string, unknown>)[key] === value,
-      )
-    ) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-    }
-
-    if (
-      publicPolicyVersion !== undefined &&
-      (!freshPolicy?.chatEnabled ||
-        chatTerms(freshPolicy, fresh, this.requiresSavedConsent, this.namespace).policyVersion !==
-          publicPolicyVersion)
-    ) {
-      throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-    }
-  }
-  private currentChat(
-    access: Access,
-    report: ReportBinding,
-    policy: ProviderRuntimeSnapshot,
-    signal: AbortSignal,
-    consent?: PublicChatConsent,
-  ) {
-    this.current(access, report, policy, signal, consent?.policyVersion);
-
-    if (consent) {
-      this.requireSavedConsent(access, consent);
-    }
-  }
-  private result(
-    access: Access,
-    report: ReportContext,
-    head: HistoryHead,
-    value: unknown,
-    chat?: ChatPublication,
-  ): HistoryResult {
-    if (bytes(value) > HISTORY.scopeBytes) {
-      return historyUnavailable();
-    }
-
-    return {
-      value,
-      write: (action) =>
-        this.guard(access, () => {
-          if (chat?.kind === 'delivery') {
-            this.currentChat(access, report, chat.policy, chat.signal, chat.consent);
-          } else {
-            this.current(access, report, chat?.policy, chat?.signal, chat?.publicPolicyVersion);
-          }
-
-          // GET and public replay only publish existing data, without expiry recovery.
-          const passive = !access.mutation || (chat?.kind === 'replay' && this.requiresSavedConsent);
-          const store = passive ? this.runtime.readStore() : this.runtime.store();
-          store.guardHead(
-            access.identity.subject,
-            report.scanId,
-            head.epoch,
-            head.revision,
-            action,
-            this.namespace,
-          );
-        }),
-    };
+  private access(request: BrowserRequest, mutation = false): HistoryAccess {
+    return openHistoryAccess(request, mutation, {
+      auth: this.auth,
+      reports: this.reports,
+      providerRuntime: this.providerRuntime,
+      runtime: this.runtime,
+      localOrigin: this.localOrigin,
+      namespace: this.namespace,
+    });
   }
   // GET lookup and publication never recover expired pending work. Mutations
   // still recover before admission; guardPending independently rejects expiry.
   private readView(
     request: BrowserRequest,
     scanId: string,
-    project: (access: Access, report: ReportContext, head: HistoryHead) => HistoryResult,
+    project: (access: HistoryAccess, report: ReportContext, head: HistoryHead) => HistoryResult,
   ): HistoryResult {
     const access = this.access(request);
 
-    return this.guard(access, () => {
-      const report = this.readReport(access.identity, scanId, HISTORY.busyMs);
+    return access.guard(() => {
+      const report = access.readReport(scanId);
       const head = this.runtime.readStore().readSnapshot(access.identity.subject, scanId, this.namespace);
 
       return project(access, report, head);
@@ -279,7 +108,7 @@ export class HistoryService {
   }
   read(request: BrowserRequest, scanId: string): HistoryResult {
     return this.readView(request, scanId, (access, report, head) =>
-      this.result(access, report, head, historyProjection(head, reportBinding(report))),
+      access.result(report, head, historyProjection(head, reportBinding(report))),
     );
   }
   context(request: BrowserRequest, scanId: string): HistoryResult {
@@ -289,11 +118,11 @@ export class HistoryService {
         report,
         head,
         policy,
-        this.requiresSavedConsent,
+        access.requiresSavedConsent,
         this.namespace,
       );
 
-      return this.result(access, report, head, value, { kind: 'context', policy, publicPolicyVersion });
+      return access.result(report, head, value, { kind: 'context', policy, publicPolicyVersion });
     });
   }
   usage(request: BrowserRequest, scanId: string): HistoryResult {
@@ -304,15 +133,15 @@ export class HistoryService {
         return availableUsage(snapshot, resolveProviderRuntime(this.providerRuntime));
       });
 
-      return this.result(access, report, head, value);
+      return access.result(report, head, value);
     });
   }
   decision(request: BrowserRequest, scanId: string, body: unknown): HistoryResult {
     const access = this.access(request, true);
     const { input, expected, text, findingIds } = decisionRequest(body);
 
-    return this.guard(access, () => {
-      const report = this.readReport(access.identity, scanId, HISTORY.busyMs);
+    return access.guard(() => {
+      const report = access.readReport(scanId);
 
       if (input.reportVersion !== report.reportVersion) {
         throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
@@ -333,8 +162,7 @@ export class HistoryService {
         );
 
       if (duplicate) {
-        return this.result(
-          access,
+        return access.result(
           report,
           store.readSnapshot(access.identity.subject, scanId, this.namespace),
           duplicate,
@@ -358,12 +186,12 @@ export class HistoryService {
         this.namespace,
       );
 
-      return this.result(access, report, head, historyProjection(head, reportBinding(report)));
+      return access.result(report, head, historyProjection(head, reportBinding(report)));
     });
   }
-  private admitChat(access: Access, scanId: string, body: unknown, signal: AbortSignal) {
-    const { input, expected, question, grantRevision } = chatRequest(body, this.requiresSavedConsent);
-    const report = this.guard(access, () => this.readReport(access.identity, scanId, HISTORY.busyMs));
+  private admitChat(access: HistoryAccess, scanId: string, body: unknown, signal: AbortSignal) {
+    const { input, expected, question, grantRevision } = chatRequest(body, access.requiresSavedConsent);
+    const report = access.guard(() => access.readReport(scanId));
 
     if (input.reportVersion !== report.reportVersion) {
       throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
@@ -381,7 +209,7 @@ export class HistoryService {
       throw configError();
     }
 
-    const policyVersion = this.requiresSavedConsent
+    const policyVersion = access.requiresSavedConsent
       ? chatTerms(policy, report, true, this.namespace).policyVersion
       : policy.chatVersion;
 
@@ -398,9 +226,9 @@ export class HistoryService {
       consent?.grantRevision,
     );
 
-    return this.guard(access, () => {
+    return access.guard(() => {
       // Exact public replays acknowledge prior work without recovering, writing or sending.
-      const lookup = this.requiresSavedConsent ? this.runtime.readStore() : this.runtime.store();
+      const lookup = access.requiresSavedConsent ? this.runtime.readStore() : this.runtime.store();
       const duplicate = lookup.duplicate(
         access.identity.subject,
         scanId,
@@ -415,7 +243,7 @@ export class HistoryService {
 
       if (duplicate) {
         const head = lookup.readSnapshot(access.identity.subject, scanId, this.namespace);
-        const result = this.result(access, report, head, duplicate, {
+        const result = access.result(report, head, duplicate, {
           kind: 'replay',
           policy,
           signal,
@@ -425,8 +253,8 @@ export class HistoryService {
         return { replay: { ...result, delivery: duplicateDelivery(report, duplicate, expected.mutationId) } };
       }
 
-      this.currentChat(access, report, policy, signal, consent);
-      const store = this.requiresSavedConsent ? this.runtime.store() : lookup;
+      access.requireCurrentChat(report, policy, signal, consent);
+      const store = access.requiresSavedConsent ? this.runtime.store() : lookup;
       const head = store.readSnapshot(access.identity.subject, scanId, this.namespace);
 
       if (head.epoch !== expected.epoch || head.revision !== expected.revision || head.pending) {
@@ -436,18 +264,23 @@ export class HistoryService {
       return { store, head, report, policy, policyVersion, consent, expected, question, inputHash };
     });
   }
-  private guardChat<T>(chat: ChatGeneration, action: () => T, busyMs?: number): T {
+  private guardChat<T>(chat: ChatGeneration, action: () => T, busyMs?: number, dispatch?: ChatAttempt): T {
     const { access, report, policy, signal, consent } = chat;
 
-    return this.guard(
-      access,
-      () => {
-        this.currentChat(access, report, policy, signal, consent);
+    return access.guard(() => {
+      try {
+        access.requireCurrentChat(report, policy, signal, consent);
+      } catch (error) {
+        // Adapters normalize guard failures; retain only our local denial for the HTTP response.
+        if (dispatch && error instanceof ChatConsentRequired) {
+          dispatch.dispatchDenial = error;
+        }
 
-        return action();
-      },
-      busyMs,
-    );
+        throw error;
+      }
+
+      return action();
+    }, busyMs);
   }
   private prepareChat(chat: ChatGeneration, ledger: QuotaLedger) {
     const { access, scanId, store, report, head, question, policy } = chat;
@@ -502,45 +335,6 @@ export class HistoryService {
       reservation,
     };
   }
-  private dispatchChat(
-    chat: ChatGeneration,
-    turn: PendingTurn,
-    reservation: string,
-    attempt: ChatAttempt,
-    dispatchAndSend: () => void,
-  ) {
-    const { access, scanId, store, report, policy, signal, consent, policyVersion } = chat;
-    const { pending, id, prepared, ledger } = turn;
-
-    return this.guard(
-      access,
-      () => {
-        try {
-          this.currentChat(access, report, policy, signal, consent);
-        } catch (error) {
-          // Adapters normalize guard failures; retain only our local denial for the HTTP response.
-          if (error instanceof ChatConsentRequired) {
-            attempt.dispatchDenial = error;
-          }
-
-          throw error;
-        }
-        store.guardPending(
-          access.identity.subject,
-          scanId,
-          pending.epoch,
-          pending.revision,
-          id,
-          (current) => {
-            requirePendingBinding(current, access.session, prepared.hash, reservation, policyVersion);
-            ledger.withBusyTimeout(Math.min(HISTORY.busyMs, ledger.policy.busyMs), dispatchAndSend);
-          },
-          this.namespace,
-        );
-      },
-      ledger.policy.busyMs,
-    );
-  }
   private finishChat(chat: ChatGeneration, turn: PendingTurn, reply: ChatReply, attempt: ChatAttempt) {
     if (!attempt.observation) {
       throw quotaUnavailable();
@@ -565,37 +359,6 @@ export class HistoryService {
     );
 
     return { completed, answer: { turnId: id, reply, usage: attempt.observation } };
-  }
-  private failPendingChat(chat: ChatGeneration, id: string, attempt: AdmittedAttempt) {
-    const { access, scanId, store, policyVersion } = chat;
-
-    return this.guardChat(chat, () =>
-      store.guardPending(
-        access.identity.subject,
-        scanId,
-        attempt.epoch,
-        attempt.revision,
-        id,
-        (current) => {
-          requirePendingBinding(
-            current,
-            access.session,
-            attempt.requestHash,
-            attempt.reservation,
-            policyVersion,
-          );
-
-          if (!store.fail(access.identity.subject, scanId, attempt.epoch, id, 'failed', this.namespace)) {
-            return historyConflict();
-          }
-
-          const failed = store.readSnapshot(access.identity.subject, scanId, this.namespace);
-
-          return verifiedFailedHead(failed, attempt, id, chat.expected, chat.inputHash);
-        },
-        this.namespace,
-      ),
-    );
   }
   async generate(
     request: BrowserRequest,
@@ -633,15 +396,13 @@ export class HistoryService {
     const chat = { ...admission, access, scanId, signal: controller.signal };
     // Publication outlives the generation controller and must still follow the caller's signal.
     const publication = (head: HistoryHead, value: unknown) =>
-      this.result(access, report, head, value, { kind: 'delivery', policy, signal, consent });
+      access.result(report, head, value, { kind: 'delivery', policy, signal, consent });
     const transfer = (result: HistoryResult, delivery: ChatDelivery) => {
       transferred = true;
 
       return { ...result, delivery, outputTokens: policy.outputTokens, release };
     };
     const attempt: ChatAttempt = { dispatched: false, validated: false };
-    let turnId: string | undefined;
-    let admitted: AdmittedAttempt | undefined;
     try {
       if (!report.findings.length) {
         throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
@@ -650,11 +411,11 @@ export class HistoryService {
       const ledger = this.quotas.ledger();
       const { context, prepared } = this.prepareChat(chat, ledger);
       const id = randomUUID();
-      turnId = id;
+      attempt.turnId = id;
       const pending = this.guardChat(chat, () => beginChatTurn(chat, id, prepared, this.namespace));
       const turn = { id, pending, ledger, prepared };
-      admitted = this.reserveChat(chat, turn, attempt);
-      const { reservation } = admitted;
+      attempt.admitted = this.reserveChat(chat, turn, attempt);
+      const { reservation } = attempt.admitted;
 
       if (!attempt.runtime) {
         throw quotaUnavailable();
@@ -662,7 +423,13 @@ export class HistoryService {
 
       const reply = await attempt.runtime.generate(
         controller.signal,
-        (send) => this.dispatchChat(chat, turn, reservation, attempt, send),
+        (send) =>
+          this.guardChat(
+            chat,
+            () => dispatchChatTurn(chat, turn, reservation, send, this.namespace),
+            ledger.policy.busyMs,
+            attempt,
+          ),
         (receipt) => {
           // Only a successful durable observation of this exact attempt reaches here.
           attempt.observation = receipt;
@@ -676,6 +443,7 @@ export class HistoryService {
 
       return transfer(result, completedDelivery(chat, completed, answer));
     } catch (cause) {
+      const { turnId, admitted } = attempt;
       const original = attempt.dispatchDenial ?? cause;
       let error =
         original instanceof HttpException
@@ -695,7 +463,7 @@ export class HistoryService {
         !controller.signal.aborted
       ) {
         try {
-          const failed = this.failPendingChat(chat, turnId, admitted);
+          const failed = this.guardChat(chat, () => failChatTurn(chat, turnId, admitted, this.namespace));
           const { value, delivery } = failedChatView(chat, failed, turnId, error, attempt.observation);
           const result = publication(failed, value);
           carryDiagnostic(error, delivery);

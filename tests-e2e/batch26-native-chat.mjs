@@ -162,6 +162,7 @@ export const REVIEW_FILES = Object.freeze([
   'server/api/src/llm/summary-record.ts',
   'server/api/src/llm/history-contract.ts',
   'server/api/src/llm/history.service.ts',
+  'server/api/src/llm/history-access.ts',
   'server/api/src/llm/history-chat-protocol.ts',
   'server/api/src/llm/history-chat-view.ts',
   'server/api/src/llm/chat-source-budget.ts',

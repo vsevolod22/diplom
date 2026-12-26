@@ -1,7 +1,18 @@
 import type { SessionSnapshot } from '../auth/auth.store.js';
 import type { Identity } from '../security/identity.js';
-import type { ChatEvidence } from './history-attempt.js';
-import { HISTORY, reportBinding, type ChatReply, type HistoryHead } from './history-contract.js';
+import {
+  requirePendingBinding,
+  verifiedFailedHead,
+  type AdmittedAttempt,
+  type ChatEvidence,
+} from './history-attempt.js';
+import {
+  HISTORY,
+  historyConflict,
+  reportBinding,
+  type ChatReply,
+  type HistoryHead,
+} from './history-contract.js';
 import type { chatRequest, ChatConsentRequired } from './history-request.js';
 import type { HistoryStore } from './history-store.js';
 import type { ChatReceipt } from './provider-browser-contract.js';
@@ -22,6 +33,8 @@ export type PendingTurn = {
   prepared: PreparedOperation<ChatReply>;
 };
 export type ChatAttempt = {
+  turnId?: string;
+  admitted?: AdmittedAttempt;
   runtime?: RuntimeAttempt<ChatReply>;
   dispatched: boolean;
   observation?: ChatReceipt;
@@ -107,4 +120,52 @@ export function reserveChatTurn(
   );
 
   return reservation;
+}
+
+// Keep both the pending turn and the quota operation locked through dispatch.
+export function dispatchChatTurn(
+  chat: OwnedChat,
+  { pending, id, prepared, ledger }: PendingTurn,
+  reservation: string,
+  dispatchAndSend: () => void,
+  namespace?: string,
+) {
+  const { access, scanId, store, policyVersion } = chat;
+  store.guardPending(
+    access.identity.subject,
+    scanId,
+    pending.epoch,
+    pending.revision,
+    id,
+    (current) => {
+      requirePendingBinding(current, access.session, prepared.hash, reservation, policyVersion);
+      ledger.withBusyTimeout(Math.min(HISTORY.busyMs, ledger.policy.busyMs), dispatchAndSend);
+    },
+    namespace,
+  );
+}
+
+// A failure frame requires a durable transition for this exact admission.
+export function failChatTurn(chat: OwnedChat, id: string, attempt: AdmittedAttempt, namespace?: string) {
+  const { access, scanId, store, policyVersion } = chat;
+
+  return store.guardPending(
+    access.identity.subject,
+    scanId,
+    attempt.epoch,
+    attempt.revision,
+    id,
+    (current) => {
+      requirePendingBinding(current, access.session, attempt.requestHash, attempt.reservation, policyVersion);
+
+      if (!store.fail(access.identity.subject, scanId, attempt.epoch, id, 'failed', namespace)) {
+        return historyConflict();
+      }
+
+      const failed = store.readSnapshot(access.identity.subject, scanId, namespace);
+
+      return verifiedFailedHead(failed, attempt, id, chat.expected, chat.inputHash);
+    },
+    namespace,
+  );
 }
