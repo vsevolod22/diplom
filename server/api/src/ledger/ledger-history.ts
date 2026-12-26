@@ -25,6 +25,43 @@ export function hasRequestedTagsTable(db: LedgerQueries): boolean {
   return row !== undefined;
 }
 
+// Delete dependents before the scans themselves, including optional v15 tags.
+// Only terminal scans qualify; admission windows have a separate one-day limit.
+export function pruneScanHistory(db: LedgerQueries, days: number): number {
+  const cutoff = `-${days} days`;
+  db.prepare('DELETE FROM admission_windows WHERE minute < ?').run(Math.floor(Date.now() / 60_000) - 1440);
+  db.prepare(`DELETE FROM scan_audit WHERE created_at < datetime('now', ?)`).run(cutoff);
+
+  const tables = [
+    'scan_checkpoints',
+    'scan_cve_evidence',
+    'scan_cve_policy',
+    'scan_execution_profiles',
+    'scan_check_results',
+    'scan_archive_results',
+    'scan_findings',
+    'scan_sbom_components',
+    'scan_sbom_results',
+    'scan_vuln_findings',
+    'scan_vuln_results',
+    'scan_events',
+    'scan_results',
+    'outbox',
+  ];
+
+  if (hasRequestedTagsTable(db)) {
+    tables.unshift('scan_requested_tags');
+  }
+
+  for (const table of tables) {
+    db.prepare(
+      `DELETE FROM ${table} WHERE scan_id IN (SELECT id FROM scans WHERE terminal_at < datetime('now', ?))`,
+    ).run(cutoff);
+  }
+
+  return db.prepare(`DELETE FROM scans WHERE terminal_at < datetime('now', ?)`).run(cutoff).changes;
+}
+
 export type ScanHistoryPage = {
   scans: Array<
     Pick<ScanSummaryRow, 'scanId' | 'state' | 'createdAt'> & {

@@ -28,7 +28,7 @@ import {
   type PackageEcosystem,
 } from '../worker/public-image-evidence.js';
 import { isPublicReceipt, validPublicTarget } from '../oci/public-image-policy.js';
-import { jsonBytes, plainObject, validateAdvisoryBudget } from '../worker/vuln-advisory.js';
+import { plainObject, validateAdvisoryBudget } from '../worker/vuln-advisory.js';
 import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
 import { assertArchiveDbFreshness, validateArchiveReport } from '../worker/archive-result-contract.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
@@ -47,7 +47,7 @@ import {
 } from '../worker/cve-db-evidence.js';
 import type { ImageConfigResult } from '../image-config/contract.js';
 import { validateConfigReport } from '../image-config/report-contract.js';
-import { admittedConfigTarget, CONFIG_LOAD_MS } from '../oci/pinned-image-config.js';
+import { admittedConfigTarget } from '../oci/pinned-image-config.js';
 import {
   localChecksAllowed,
   localReceiptMatches,
@@ -58,7 +58,6 @@ import { parseGitHubCommitUrl, type GitHubCommitReference } from '../github/gith
 import {
   GITHUB_SCAN_SCOPE,
   GITHUB_SCAN_STAGES,
-  parseGitHubScanOutcome,
   type GitHubScan,
   type GitHubScanOutcome,
   type GitHubScanStage,
@@ -75,17 +74,31 @@ import {
   type ScanTargetRow,
 } from './ledger-scans.js';
 import {
-  GITHUB_CHECKS,
-  GITHUB_PLATFORM,
-  GITHUB_REGISTRY,
-  decodeGitHubScanOutcome,
   githubScanSummary,
-  githubTerminalState,
+  insertGitHubScan,
+  readOwnedGitHubScan,
+  saveGitHubOutcome,
   storedGitHubCommitUrl,
-  storedGitHubScan,
-  type GitHubScanRow,
 } from './ledger-github.js';
 import { configureLedgerConnection, initializeLedgerSchema } from './ledger-migrations.js';
+import { chargeAttempt, checkGitHubCapacity, checkScanCapacity } from './ledger-admission.js';
+import {
+  checkpointIdentity,
+  fitArchiveCheckpoint,
+  insertCheckpoint,
+  mergeArchiveCheckpoints,
+  readAttemptCheckpoints,
+  type CheckpointRow,
+} from './ledger-checkpoints.js';
+import {
+  attemptLease,
+  claimAttempt,
+  markAttemptDelivered,
+  nextClaim,
+  parallelArchiveCandidate,
+  rescheduleAttempt,
+  runningAttempt,
+} from './ledger-outbox.js';
 import {
   fitArchiveAdvisories,
   MAX_ARCHIVE_REPORT_BYTES,
@@ -101,38 +114,28 @@ import {
   type VulnPage,
 } from './ledger-image-reports.js';
 import {
-  insertSbomComponents,
-  insertSbomResult,
-  insertSecretFindings,
-  insertVulnFindings,
+  saveCombined,
+  saveConfig,
+  saveSingleFailure,
+  saveSingleSbom,
+  saveSingleSecret,
+  saveSingleVuln,
+  type CheckedPayload,
+  type CombinedOutcome,
 } from './ledger-image-writes.js';
 import {
-  hasRequestedTagsTable,
   imageScanSummary,
+  pruneScanHistory,
   ScanHistoryReader,
   type ScanHistoryPage,
 } from './ledger-history.js';
 
-export type { Job, PinnedTarget, VulnDataset };
+export type { CombinedOutcome, Job, PinnedTarget, VulnDataset };
+export { parallelArchiveCandidate };
+export { AdmissionLimited } from './ledger-admission.js';
 
 export class IdempotencyConflict extends Error {}
-export class AdmissionLimited extends Error {
-  constructor(
-    readonly retryAfterSeconds?: number,
-    readonly reason: 'account-minute' | 'account-active' | 'github-active' | 'capacity' = 'capacity',
-  ) {
-    super();
-  }
-}
-const SUBJECT_ACTIVE_LIMIT = 3;
-const GLOBAL_ACTIVE_LIMIT = 30;
-const SUBJECT_MINUTE_LIMIT = 6;
-const GITHUB_SUBJECT_ACTIVE_LIMIT = 2;
-const GITHUB_GLOBAL_ACTIVE_LIMIT = 20;
 const MAX_SBOM_COMPONENTS = 1000;
-const MAX_CHECKPOINT_IDENTITY_BYTES = 4096;
-const MAX_CHECKPOINT_BODY_BYTES = 2_000_000;
-const MAX_CONFIG_CHECKPOINT_BYTES = 16_384;
 const IMAGE_IDENTITY_KEYS = ['registry', 'repository', 'digest', 'platform'] as const;
 const vulnSources = new Set([
   'unknown',
@@ -183,21 +186,6 @@ export type ScanStatusSnapshot = {
   config: ImageConfigResult | undefined;
   archive: ArchiveScanReport | undefined;
 };
-type CheckedPayload =
-  | { check: 'secret'; outcome: 'checked'; findings: SecretFinding[]; scannerVersion: '0.69.3' }
-  | { check: 'sbom'; outcome: 'checked'; sbom: ImageSbom; scannerVersion: '0.69.3' }
-  | {
-      check: 'vuln';
-      outcome: 'checked';
-      image: string;
-      findings: VulnFinding[];
-      scannerVersion: '0.69.3';
-      dbEvidence?: CveDbEvidence;
-    };
-export type CombinedOutcome =
-  | CheckedPayload
-  | { check: ArchiveCheck; outcome: 'failed'; errorCode: FailureCode };
-
 // Keep result validation in the ledger source tracked by task2-qualification-run.ts.
 function validateSecretResult(item: Extract<CombinedOutcome, { check: 'secret' }>): void {
   if (!Array.isArray(item.findings) || item.findings.length > MAX_FINDINGS) {
@@ -537,27 +525,6 @@ function matchesImageRequest(existing: ScanRow, target: PinnedTarget): boolean {
   return sameRepository && sameBuild;
 }
 
-type CheckpointRow = {
-  check: ScanCheck;
-  kind: 'combined' | 'archive' | 'config';
-  identity: string;
-  body: string;
-  hash: string;
-  committedAt: number;
-};
-
-function checkpointHash(
-  identity: string,
-  check: ScanCheck,
-  kind: CheckpointRow['kind'],
-  committedAt: number,
-  body: string,
-) {
-  return createHash('sha256')
-    .update(JSON.stringify([identity, check, kind, committedAt, body]))
-    .digest('hex');
-}
-
 function finalizeVulnResult(item: Extract<CheckedPayload, { check: 'vuln' }>, now: number): CombinedOutcome {
   try {
     return { ...item, dbEvidence: finalizeDbEvidence(item.dbEvidence!, now) };
@@ -604,32 +571,6 @@ function finalizeArchiveReport(
 
     return { ...report, vuln: { outcome: 'failed', reason: 'DB_UNAVAILABLE' } };
   }
-}
-
-type ClaimRow = ScanTargetRow & Pick<Job, 'scanId' | 'attempts'>;
-
-export function parallelArchiveCandidate(row: ClaimRow): boolean {
-  const checks = canonicalChecks(row.checks);
-
-  return (
-    row.scope === 'image' &&
-    row.registry === 'registry-1.docker.io' &&
-    row.platform === 'linux/amd64' &&
-    /^sha256:[a-f0-9]{64}$/.test(row.digest) &&
-    !!checks &&
-    (row.repository !== 'library/alpine' || checks.includes('vuln'))
-  );
-}
-
-// The caller checks the lease in its IMMEDIATE transaction and handles the affected row count.
-function markAttemptDelivered(db: Database.Database, scanId: string, attempts: number): Database.RunResult {
-  return db
-    .prepare(
-      `UPDATE outbox SET delivered_at = CURRENT_TIMESTAMP, lease_until = NULL, lease_token = NULL
-        WHERE scan_id = ? AND attempts = ? AND delivered_at IS NULL
-          AND EXISTS (SELECT 1 FROM scans WHERE id = ? AND state = 'running')`,
-    )
-    .run(scanId, attempts, scanId);
 }
 
 function deliveredScanTarget(db: Database.Database, scanId: string): ScanTargetRow {
@@ -711,25 +652,7 @@ export class ScanLedger {
   // Cheap durable preflight avoids expensive registry requests during a burst.
   // The authoritative admission check is repeated in enqueue under BEGIN IMMEDIATE.
   checkAdmission(subject: string): void {
-    if (
-      (
-        this.db
-          .prepare(`SELECT count(*) AS n FROM scans WHERE subject = ? AND state IN ('queued','running')`)
-          .get(subject) as { n: number }
-      ).n >= SUBJECT_ACTIVE_LIMIT
-    ) {
-      throw new AdmissionLimited(undefined, 'account-active');
-    }
-
-    if (
-      (
-        this.db.prepare("SELECT count(*) AS n FROM scans WHERE state IN ('queued','running')").get() as {
-          n: number;
-        }
-      ).n >= GLOBAL_ACTIVE_LIMIT
-    ) {
-      throw new AdmissionLimited();
-    }
+    checkScanCapacity(this.db, subject);
   }
 
   reserveAttempt(subject: string, now = Date.now()): void {
@@ -737,28 +660,7 @@ export class ScanLedger {
       throw new TypeError('Invalid subject');
     }
 
-    this.immediate(() => this.chargeAttempt(subject, now));
-  }
-
-  private chargeAttempt(subject: string, now: number): void {
-    const minute = Math.floor(now / 60000);
-    const used =
-      (
-        this.db
-          .prepare('SELECT count AS n FROM admission_windows WHERE subject = ? AND minute = ?')
-          .get(subject, minute) as { n: number } | undefined
-      )?.n ?? 0;
-
-    if (used >= SUBJECT_MINUTE_LIMIT) {
-      throw new AdmissionLimited(Math.ceil(((minute + 1) * 60_000 - now) / 1000), 'account-minute');
-    }
-
-    this.db
-      .prepare(
-        `INSERT INTO admission_windows (subject,minute,count) VALUES (?,?,1)
-      ON CONFLICT(subject,minute) DO UPDATE SET count = count + 1`,
-      )
-      .run(subject, minute);
+    this.immediate(() => chargeAttempt(this.db, subject, now));
   }
 
   enqueue(target: PinnedTarget): EnqueueResult {
@@ -923,40 +825,11 @@ export class ScanLedger {
       }
 
       this.checkAdmission(subject);
-      const active = this.db
-        .prepare(
-          `SELECT count(*) AS total, count(*) FILTER (WHERE subject = ?) AS own
-        FROM scans WHERE scope = ? AND state IN ('queued','running')`,
-        )
-        .get(subject, GITHUB_SCAN_SCOPE) as { total: number; own: number };
-
-      if (active.own >= GITHUB_SUBJECT_ACTIVE_LIMIT) {
-        throw new AdmissionLimited(undefined, 'github-active');
-      }
-
-      if (active.total >= GITHUB_GLOBAL_ACTIVE_LIMIT) {
-        throw new AdmissionLimited();
-      }
-
-      this.chargeAttempt(subject, this.clock());
+      checkGitHubCapacity(this.db, subject);
+      chargeAttempt(this.db, subject, this.clock());
 
       const scanId = randomUUID();
-      this.db
-        .prepare(
-          `INSERT INTO scans (id,subject,idempotency_key,registry,repository,digest,platform,state,checks,scope)
-        VALUES (?,?,?,?,?,?,?,'queued',?,?)`,
-        )
-        .run(
-          scanId,
-          subject,
-          key,
-          GITHUB_REGISTRY,
-          repository,
-          target.commitSha,
-          GITHUB_PLATFORM,
-          GITHUB_CHECKS,
-          GITHUB_SCAN_SCOPE,
-        );
+      insertGitHubScan(this.db, scanId, subject, key, repository, target.commitSha);
       this.queueScan(scanId);
 
       return { scanId, created: true };
@@ -992,15 +865,7 @@ export class ScanLedger {
     }
 
     return this.immediate(() => {
-      const row = this.db
-        .prepare(
-          `SELECT s.id AS scanId, s.registry, s.repository, s.digest, s.platform, s.checks, s.scope, o.attempts
-        FROM outbox o JOIN scans s ON s.id = o.scan_id
-        WHERE s.state IN ('queued','running') AND o.delivered_at IS NULL
-          AND o.next_run_at <= ? AND (o.lease_until IS NULL OR o.lease_until <= ?)
-        ORDER BY s.created_at, s.id LIMIT 1`,
-        )
-        .get(now, now) as ClaimRow | undefined;
+      const row = nextClaim(this.db, now);
 
       // Check the head inside the same transaction. A GitHub batch cannot skip
       // an older image or acquire its lease before the scanner is available.
@@ -1018,24 +883,7 @@ export class ScanLedger {
 
       const cvePolicy = this.cvePolicy(row.scanId);
       const leaseToken = randomUUID();
-      const requested = canonicalChecks(row.checks);
-      const archive =
-        row.scope === 'image' &&
-        (row.repository !== 'library/alpine' || (publicImagePolicy && requested?.includes('vuln')));
-      // A replacement claim never inherits the previous attempt's partial coverage.
-      this.db.prepare('DELETE FROM scan_checkpoints WHERE scan_id=?').run(row.scanId);
-      this.db
-        .prepare(
-          'UPDATE outbox SET lease_until = ?, lease_token = ?, attempts = attempts + 1 WHERE scan_id = ?',
-        )
-        .run(
-          now +
-            (archive && archiveLeaseMs ? Math.max(leaseMs, archiveLeaseMs) : leaseMs) +
-            (requested?.includes('config') ? CONFIG_LOAD_MS + 1000 : 0),
-          leaseToken,
-          row.scanId,
-        );
-      this.db.prepare("UPDATE scans SET state = 'running' WHERE id = ?").run(row.scanId);
+      claimAttempt(this.db, row, leaseToken, { now, leaseMs, archiveLeaseMs, publicImagePolicy });
       this.event(row.scanId, 'running');
       const executionProfile = this.executionProfile(row.scanId);
 
@@ -1074,13 +922,7 @@ export class ScanLedger {
       return undefined;
     }
 
-    const row = this.db
-      .prepare(
-        `SELECT o.lease_until AS leaseUntil FROM outbox o JOIN scans s ON s.id=o.scan_id
-      WHERE s.id=? AND s.state='running' AND o.attempts=? AND o.delivered_at IS NULL
-      AND o.lease_token=? AND o.lease_until IS NOT NULL`,
-      )
-      .get(scanId, attempts, leaseToken) as { leaseUntil: number } | undefined;
+    const row = attemptLease(this.db, scanId, attempts, leaseToken);
 
     if (!row) {
       return undefined;
@@ -1232,89 +1074,22 @@ export class ScanLedger {
       }
 
       if (kind === 'archive') {
-        const reports = rows
-          .filter((row) => row.kind === 'archive')
-          .map((row) => JSON.parse(row.body) as ArchiveScanReport);
-        const { report: part } = fitArchiveAdvisories(
-          payload as ArchiveScanReport,
-          MAX_ARCHIVE_REPORT_BYTES,
-          (candidate) => jsonBytes(this.mergeArchiveCheckpoints([...reports, candidate], false)),
-        );
-        this.mergeArchiveCheckpoints([...reports, part]);
-        payload = part;
+        payload = fitArchiveCheckpoint(rows, payload as ArchiveScanReport);
       }
 
       this.validateCheckpoint(job, check, kind, payload);
-      const identity = JSON.stringify({ subject: context.subject, job });
-      const body = JSON.stringify(payload);
-      const bodyLimit = kind === 'config' ? MAX_CONFIG_CHECKPOINT_BYTES : MAX_CHECKPOINT_BODY_BYTES;
-
-      if (
-        Buffer.byteLength(identity) > MAX_CHECKPOINT_IDENTITY_BYTES ||
-        Buffer.byteLength(body) > bodyLimit
-      ) {
-        throw new TypeError('Checkpoint size exceeded');
-      }
-
-      const hash = checkpointHash(identity, check, kind, committedAt, body);
-      this.db
-        .prepare(
-          `INSERT INTO scan_checkpoints(scan_id,attempt,lease_token,check_name,kind,identity,body,evidence_hash,committed_at)
-        VALUES (?,?,?,?,?,?,?,?,?)`,
-        )
-        .run(job.scanId, job.attempts, job.leaseToken, check, kind, identity, body, hash, committedAt);
+      insertCheckpoint(this.db, context.subject, job, check, kind, payload, committedAt);
 
       return true;
     });
   }
 
   private checkpointRows(scanId: string): CheckpointRow[] {
-    return this.db
-      .prepare(
-        `SELECT c.check_name AS 'check',c.kind,c.identity,c.body,c.evidence_hash AS hash,c.committed_at AS committedAt
-      FROM scan_checkpoints c JOIN outbox o ON o.scan_id=c.scan_id
-      WHERE c.scan_id=? AND c.attempt=o.attempts AND c.lease_token=o.lease_token AND o.lease_until IS NOT NULL
-      AND o.delivered_at IS NULL ORDER BY c.check_name`,
-      )
-      .all(scanId) as CheckpointRow[];
-  }
-
-  private mergeArchiveCheckpoints(reports: ArchiveScanReport[], enforceSize = true): ArchiveScanReport {
-    const report = { ...reports[0], metrics: { ...reports[0].metrics } };
-    for (const part of reports.slice(1)) {
-      if (!isDeepStrictEqual(report.receipt, part.receipt) || report.scannerVersion !== part.scannerVersion) {
-        throw new TypeError('Mixed archive checkpoint identity');
-      }
-
-      for (const check of ARCHIVE_CHECKS) {
-        if (part[check]) {
-          Object.assign(report, { [check]: part[check] });
-        }
-      }
-      for (const key of Object.keys(report.metrics) as Array<keyof typeof report.metrics>) {
-        report.metrics[key] = Math.max(report.metrics[key], part.metrics[key]);
-      }
-    }
-    // The single archive completion timestamp must remain the CVE evidence timestamp.
-    report.checkedAt = (reports.find((part) => part.vuln) ?? reports[reports.length - 1]).checkedAt;
-
-    if (enforceSize && jsonBytes(report) > MAX_ARCHIVE_REPORT_BYTES) {
-      throw new TypeError('Checkpoint archive size exceeded');
-    }
-
-    return report;
+    return readAttemptCheckpoints(this.db, scanId);
   }
 
   private validatedCheckpoint(scanId: string, row: CheckpointRow): { job: Job; payload: unknown } {
-    if (
-      Buffer.byteLength(row.identity) > MAX_CHECKPOINT_IDENTITY_BYTES ||
-      Buffer.byteLength(row.body) > MAX_CHECKPOINT_BODY_BYTES ||
-      row.hash !== checkpointHash(row.identity, row.check, row.kind, row.committedAt, row.body)
-    ) {
-      throw new TypeError('Invalid stored checkpoint');
-    }
-
-    const identity: { subject: string; job: Job } = JSON.parse(row.identity);
+    const identity = checkpointIdentity(row);
     const { job } = identity;
     // Expiry prevents NEW writes, but does not erase a previously committed checkpoint.
     // Retry clears the token and replacement claim deletes the old attempt's rows.
@@ -1412,12 +1187,13 @@ export class ScanLedger {
       const { job, payload } = this.validatedCheckpoint(scanId, row);
 
       if (row.kind === 'config') {
-        this.saveConfig(scanId, job.attempts, payload as ImageConfigResult);
+        saveConfig(this.db, scanId, job.attempts, payload as ImageConfigResult);
         this.db
           .prepare("UPDATE scan_check_results SET checked_at=? WHERE scan_id=? AND check_name='config'")
           .run(new Date(row.committedAt).toISOString(), scanId);
       } else if (row.kind === 'combined') {
-        this.saveCombined(
+        saveCombined(
+          this.db,
           scanId,
           job.attempts,
           [payload as CombinedOutcome],
@@ -1431,7 +1207,7 @@ export class ScanLedger {
     }
 
     if (archives.length) {
-      const report = this.mergeArchiveCheckpoints(archives);
+      const report = mergeArchiveCheckpoints(archives);
       validateStoredArchive(report, this.cvePolicy(scanId) ?? LEGACY_DB_POLICY);
       this.db
         .prepare(
@@ -1503,13 +1279,7 @@ export class ScanLedger {
   }
 
   configAttemptContext(scanId: string, attempts: number): { subject: string; job: Job } | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT s.subject,s.id AS scanId,s.registry,s.repository,s.digest,s.platform,s.checks,s.scope,o.attempts,o.lease_token AS leaseToken
-      FROM scans s JOIN outbox o ON o.scan_id=s.id WHERE s.id=? AND s.state='running'
-      AND o.attempts=? AND o.delivered_at IS NULL AND o.lease_until IS NOT NULL`,
-      )
-      .get(scanId, attempts) as (Job & { subject: string }) | undefined;
+    const row = runningAttempt(this.db, scanId, attempts);
 
     if (!row) {
       return undefined;
@@ -1531,22 +1301,6 @@ export class ScanLedger {
 
   configResult(scanId: string, subject: string): ImageConfigResult | undefined {
     return this.imageReports(scanId, subject).config();
-  }
-
-  private saveConfig(scanId: string, attempts: number, report: ImageConfigResult): void {
-    this.db
-      .prepare(
-        `INSERT INTO scan_check_results(scan_id,check_name,attempt,outcome,checks_version,resource_policy_version,report)
-      VALUES (?,'config',?,?,?,?,?)`,
-      )
-      .run(
-        scanId,
-        attempts,
-        report.config.outcome,
-        report.checksVersion,
-        report.resourcePolicyVersion,
-        JSON.stringify(report),
-      );
   }
 
   setGitHubScanStage(job: Job, stage: GitHubScanStage): boolean {
@@ -1579,37 +1333,7 @@ export class ScanLedger {
         return false;
       }
 
-      const { scanId, attempts, leaseToken } = job;
-      const commitUrl = storedGitHubCommitUrl(job);
-      const body = JSON.stringify(parseGitHubScanOutcome(outcome, commitUrl));
-      // Validate the bytes that will be read back and derive state from that outcome.
-      const terminal = githubTerminalState(decodeGitHubScanOutcome(body, commitUrl));
-
-      const delivered = this.db
-        .prepare(
-          `UPDATE outbox SET delivered_at=CURRENT_TIMESTAMP,lease_until=NULL,lease_token=NULL
-        WHERE scan_id=? AND attempts=? AND lease_token=? AND delivered_at IS NULL`,
-        )
-        .run(scanId, attempts, leaseToken);
-
-      if (delivered.changes !== 1) {
-        throw new Error('GitHub scan attempt mismatch');
-      }
-
-      this.db
-        .prepare('INSERT INTO scan_archive_results(scan_id,attempt,report) VALUES (?,?,?)')
-        .run(scanId, attempts, body);
-      const changed = this.db
-        .prepare(
-          `UPDATE scans SET state=?,terminal_at=CURRENT_TIMESTAMP
-        WHERE id=? AND state='running' AND scope=?`,
-        )
-        .run(terminal, scanId, GITHUB_SCAN_SCOPE);
-
-      if (changed.changes !== 1) {
-        throw new Error('GitHub scan state mismatch');
-      }
-
+      const { scanId, terminal } = saveGitHubOutcome(this.db, job, outcome);
       this.event(scanId, terminal);
 
       return true;
@@ -1652,26 +1376,7 @@ export class ScanLedger {
           throw new Error('Scan failure contract mismatch');
         }
 
-        if (job.checks === '["sbom"]') {
-          this.db
-            .prepare(
-              `INSERT INTO scan_sbom_results(scan_id,coverage,outcome,error_code)
-            VALUES (?,'image','failed',?)`,
-            )
-            .run(scanId, errorCode);
-        } else if (job.checks === '["secret"]') {
-          this.saveFailure(scanId, errorCode);
-        } else if (job.checks === '["vuln"]') {
-          this.db
-            .prepare(
-              `INSERT INTO scan_vuln_results(scan_id,coverage,outcome,error_code)
-            VALUES (?,'image','failed',?)`,
-            )
-            .run(scanId, errorCode);
-        }
-
-        // Legacy/unsupported checks have no verified per-check coverage. Record only
-        // the terminal failure; never attribute it to a secret or SBOM check.
+        saveSingleFailure(this.db, scanId, job.checks, errorCode);
         this.event(scanId, state);
       }
 
@@ -1701,42 +1406,11 @@ export class ScanLedger {
       throw new TypeError('Invalid result');
     }
 
-    return this.immediate(() => {
-      if (!this.liveLease(scanId, attempts, leaseToken)) {
-        return false;
-      }
-
-      const delivered = markAttemptDelivered(this.db, scanId, attempts);
-
-      if (!delivered.changes) {
-        return false;
-      }
-
-      this.db
-        .prepare(
-          `INSERT INTO scan_results (scan_id, check_name, finding_count, coverage, outcome, scanner_version)
-        VALUES (?, 'secret', ?, 'image', 'checked', ?)`,
-        )
-        .run(scanId, findings.length, scannerVersion);
-      const insert = this.db.prepare(
-        'INSERT INTO scan_findings(scan_id,finding_id,rule_id,line,evidence_ref) VALUES (?,?,?,?,?)',
-      );
-      insertSecretFindings(insert, scanId, findings);
-      const state = this.db
-        .prepare(
-          `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND state = 'running' AND checks = '["secret"]' AND scope = 'image'
-                  AND registry = 'registry-1.docker.io' AND repository = 'library/alpine' AND platform = 'linux/amd64'`,
-        )
-        .run(scanId);
-
-      if (state.changes !== 1) {
-        throw new Error('Scan result contract mismatch');
-      }
-
-      this.event(scanId, 'completed');
-
-      return true;
+    return this.finishSingleCheck(scanId, attempts, leaseToken, {
+      check: 'secret',
+      outcome: 'checked',
+      findings,
+      scannerVersion,
     });
   }
 
@@ -1755,51 +1429,11 @@ export class ScanLedger {
 
     validateSbomComponents(sbom.components);
 
-    return this.immediate(() => {
-      if (!this.liveLease(scanId, attempts, leaseToken)) {
-        return false;
-      }
-
-      const delivered = markAttemptDelivered(this.db, scanId, attempts);
-
-      if (!delivered.changes) {
-        return false;
-      }
-
-      const row = deliveredScanTarget(this.db, scanId);
-
-      if (
-        row.checks !== '["sbom"]' ||
-        row.scope !== 'image' ||
-        row.platform !== sbom.platform ||
-        `${row.registry}/${row.repository}@${row.digest}` !== sbom.image
-      ) {
-        throw new Error('Scan SBOM contract mismatch');
-      }
-
-      const result = this.db.prepare(
-        `INSERT INTO scan_sbom_results
-        (scan_id,image,platform,os_name,os_version,component_count,coverage,outcome,scanner_version,checked_at)
-        VALUES (?,?,?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-      );
-      insertSbomResult(result, scanId, { sbom, scannerVersion });
-      const insert = this.db.prepare(`INSERT INTO scan_sbom_components(scan_id,ordinal,ecosystem,name,version)
-        VALUES (?,?,?,?,?)`);
-      insertSbomComponents(insert, scanId, sbom.components);
-      const state = this.db
-        .prepare(
-          `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND state = 'running' AND checks = '["sbom"]' AND scope = 'image'`,
-        )
-        .run(scanId);
-
-      if (state.changes !== 1) {
-        throw new Error('Scan SBOM contract mismatch');
-      }
-
-      this.event(scanId, 'completed');
-
-      return true;
+    return this.finishSingleCheck(scanId, attempts, leaseToken, {
+      check: 'sbom',
+      outcome: 'checked',
+      sbom,
+      scannerVersion,
     });
   }
 
@@ -1909,7 +1543,7 @@ export class ScanLedger {
         .run(scanId, attempts, body);
 
       if (safeConfig) {
-        this.saveConfig(scanId, attempts, safeConfig);
+        saveConfig(this.db, scanId, attempts, safeConfig);
       }
 
       const selectedConfig = canonicalChecks(row.checks)?.includes('config') === true;
@@ -2111,10 +1745,10 @@ export class ScanLedger {
         throw new Error('Scan combined attempt mismatch');
       }
 
-      this.saveCombined(scanId, attempts, outcomes, row.platform, policy);
+      saveCombined(this.db, scanId, attempts, outcomes, row.platform, policy);
 
       if (safeConfig) {
-        this.saveConfig(scanId, attempts, safeConfig);
+        saveConfig(this.db, scanId, attempts, safeConfig);
       }
 
       const checked =
@@ -2138,109 +1772,6 @@ export class ScanLedger {
     });
   }
 
-  private saveCombined(
-    scanId: string,
-    attempts: number,
-    outcomes: CombinedOutcome[],
-    platform: string,
-    policy: CveDbPolicy,
-    checkedAt?: number,
-  ): void {
-    for (const item of outcomes) {
-      if (item.outcome === 'failed') {
-        if (item.check === 'secret') {
-          this.saveFailure(scanId, item.errorCode);
-        } else if (item.check === 'sbom') {
-          this.db
-            .prepare(
-              `INSERT INTO scan_sbom_results
-            (scan_id,coverage,outcome,error_code) VALUES (?,'image','failed',?)`,
-            )
-            .run(scanId, item.errorCode);
-        } else {
-          this.db
-            .prepare(
-              `INSERT INTO scan_vuln_results
-            (scan_id,coverage,outcome,error_code) VALUES (?,'image','failed',?)`,
-            )
-            .run(scanId, item.errorCode);
-        }
-      } else if (item.check === 'secret') {
-        this.db
-          .prepare(
-            `INSERT INTO scan_results
-            (scan_id,check_name,finding_count,coverage,outcome,scanner_version)
-            VALUES (?,'secret',?,'image','checked',?)`,
-          )
-          .run(scanId, item.findings.length, item.scannerVersion);
-        const insert = this.db.prepare(`INSERT INTO scan_findings
-            (scan_id,finding_id,rule_id,line,evidence_ref) VALUES (?,?,?,?,?)`);
-        insertSecretFindings(insert, scanId, item.findings);
-      } else if (item.check === 'sbom') {
-        const result = this.db.prepare(
-          `INSERT INTO scan_sbom_results
-            (scan_id,image,platform,os_name,os_version,component_count,coverage,outcome,scanner_version,checked_at)
-            VALUES (?,?,?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-        );
-        insertSbomResult(result, scanId, item);
-        const insert = this.db.prepare(`INSERT INTO scan_sbom_components
-            (scan_id,ordinal,ecosystem,name,version) VALUES (?,?,?,?,?)`);
-        insertSbomComponents(insert, scanId, item.sbom.components);
-      } else {
-        this.db
-          .prepare(
-            `INSERT INTO scan_vuln_results
-            (scan_id,image,platform,finding_count,coverage,outcome,scanner_version,checked_at)
-            VALUES (?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-          )
-          .run(scanId, item.image, platform, item.findings.length, item.scannerVersion);
-
-        if (policy === CURRENT_DB_POLICY) {
-          const evidence = item.dbEvidence!;
-          const serialized = JSON.stringify(evidence);
-
-          if (Buffer.byteLength(serialized) > 8192) {
-            throw new DbPolicyContractError();
-          }
-
-          this.db
-            .prepare('INSERT INTO scan_cve_evidence(scan_id,attempt,evidence) VALUES (?,?,?)')
-            .run(scanId, attempts, serialized);
-          this.db
-            .prepare('UPDATE scan_vuln_results SET checked_at=? WHERE scan_id=?')
-            .run(new Date(evidence.checkedAt).toISOString(), scanId);
-        }
-
-        const insert = this.db.prepare(`INSERT INTO scan_vuln_findings
-            (scan_id,ordinal,finding_id,cve_id,ecosystem,package_name,installed_version,severity,severity_sources,provenance_ref,fixed_version,advisory)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-        insertVulnFindings(insert, scanId, item.findings);
-      }
-    }
-
-    if (checkedAt !== undefined) {
-      for (const item of outcomes) {
-        if (item.outcome !== 'checked') {
-          continue;
-        }
-
-        const date = new Date(checkedAt).toISOString();
-
-        if (item.check === 'secret') {
-          this.db.prepare('UPDATE scan_results SET created_at=? WHERE scan_id=?').run(date, scanId);
-        }
-
-        if (item.check === 'sbom') {
-          this.db.prepare('UPDATE scan_sbom_results SET checked_at=? WHERE scan_id=?').run(date, scanId);
-        }
-
-        if (item.check === 'vuln' && policy !== CURRENT_DB_POLICY) {
-          this.db.prepare('UPDATE scan_vuln_results SET checked_at=? WHERE scan_id=?').run(date, scanId);
-        }
-      }
-    }
-  }
-
   // The image is supplied by the pinned worker job, not reconstructed from untrusted findings.
   finishWithVuln(
     scanId: string,
@@ -2258,10 +1789,21 @@ export class ScanLedger {
       throw new TypeError('Invalid vulnerability result');
     }
 
-    validateCombined([{ check: 'vuln', outcome: 'checked', image, findings, scannerVersion }]);
+    const item = { check: 'vuln', outcome: 'checked', image, findings, scannerVersion } as const;
+    validateCombined([item]);
 
+    return this.finishSingleCheck(scanId, attempts, leaseToken, item);
+  }
+
+  private finishSingleCheck(
+    scanId: string,
+    attempts: number,
+    leaseToken: string | undefined,
+    item: CheckedPayload,
+  ): boolean {
     return this.immediate(() => {
-      if (this.cvePolicy(scanId) !== LEGACY_DB_POLICY) {
+      // Recheck the independently stored policy after acquiring the write lock.
+      if (item.check === 'vuln' && this.cvePolicy(scanId) !== LEGACY_DB_POLICY) {
         throw new DbPolicyContractError();
       }
 
@@ -2275,43 +1817,48 @@ export class ScanLedger {
         return false;
       }
 
-      const row = deliveredScanTarget(this.db, scanId);
-
-      if (
-        row.checks !== '["vuln"]' ||
-        row.scope !== 'image' ||
-        row.platform !== 'linux/amd64' ||
-        `${row.registry}/${row.repository}@${row.digest}` !== image
-      ) {
-        throw new Error('Scan vulnerability contract mismatch');
-      }
-
-      this.db
-        .prepare(
-          `INSERT INTO scan_vuln_results
-        (scan_id,image,platform,finding_count,coverage,outcome,scanner_version,checked_at)
-        VALUES (?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-        )
-        .run(scanId, image, row.platform, findings.length, scannerVersion);
-      const insert = this.db.prepare(`INSERT INTO scan_vuln_findings
-        (scan_id,ordinal,finding_id,cve_id,ecosystem,package_name,installed_version,severity,severity_sources,provenance_ref,fixed_version,advisory)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-      insertVulnFindings(insert, scanId, findings);
-      const state = this.db
-        .prepare(
-          `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND state = 'running' AND checks = '["vuln"]' AND scope = 'image'`,
-        )
-        .run(scanId);
-
-      if (state.changes !== 1) {
-        throw new Error('Scan vulnerability contract mismatch');
-      }
-
+      this.publishSingleCheck(scanId, item);
       this.event(scanId, 'completed');
 
       return true;
     });
+  }
+
+  private publishSingleCheck(scanId: string, item: CheckedPayload): void {
+    // The secret update itself matches the target. SBOM and CVE also have a
+    // pinned image in the payload, which must agree before the first insert.
+    if (item.check === 'secret') {
+      const state = saveSingleSecret(this.db, scanId, item);
+
+      if (state.changes !== 1) {
+        throw new Error('Scan result contract mismatch');
+      }
+
+      return;
+    }
+
+    const row = deliveredScanTarget(this.db, scanId);
+    const mismatch =
+      item.check === 'sbom' ? 'Scan SBOM contract mismatch' : 'Scan vulnerability contract mismatch';
+
+    if (
+      row.checks !== (item.check === 'sbom' ? '["sbom"]' : '["vuln"]') ||
+      row.scope !== 'image' ||
+      row.platform !== (item.check === 'sbom' ? item.sbom.platform : 'linux/amd64') ||
+      `${row.registry}/${row.repository}@${row.digest}` !==
+        (item.check === 'sbom' ? item.sbom.image : item.image)
+    ) {
+      throw new Error(mismatch);
+    }
+
+    const state =
+      item.check === 'sbom'
+        ? saveSingleSbom(this.db, scanId, item)
+        : saveSingleVuln(this.db, scanId, row.platform, item);
+
+    if (state.changes !== 1) {
+      throw new Error(mismatch);
+    }
   }
 
   vuln(scanId: string, subject: string, cursor = 0, limit = 50): VulnPage | undefined {
@@ -2604,19 +2151,6 @@ export class ScanLedger {
     this.db.prepare('INSERT INTO scan_events(scan_id,state) VALUES (?,?)').run(scanId, state);
   }
 
-  private saveFailure(scanId: string, code: string): void {
-    if (!['SCAN_FAILED', 'SCAN_TIMEOUT', 'SCAN_UNAVAILABLE'].includes(code)) {
-      throw new TypeError('Invalid failure code');
-    }
-
-    this.db
-      .prepare(
-        `INSERT INTO scan_results(scan_id,check_name,finding_count,coverage,outcome,error_code)
-      VALUES (?,'secret',NULL,'image','failed',?)`,
-      )
-      .run(scanId, code);
-  }
-
   events(
     scanId: string,
     subject: string,
@@ -2648,19 +2182,7 @@ export class ScanLedger {
         return false;
       }
 
-      const result = this.db
-        .prepare(
-          `UPDATE outbox SET lease_until = NULL, lease_token = NULL, next_run_at = ?
-        WHERE scan_id = ? AND attempts = ? AND delivered_at IS NULL
-          AND EXISTS (SELECT 1 FROM scans WHERE id = ? AND state = 'running')`,
-        )
-        .run(nextRunAt, scanId, attempts, scanId);
-
-      if (result.changes === 1) {
-        this.db.prepare('DELETE FROM scan_checkpoints WHERE scan_id=?').run(scanId);
-      }
-
-      return result.changes === 1;
+      return rescheduleAttempt(this.db, scanId, attempts, nextRunAt);
     });
   }
 
@@ -2865,21 +2387,7 @@ export class ScanLedger {
   }
 
   readGitHubScan(scanId: string, subject: string): GitHubScan | undefined {
-    const row = this.db
-      .prepare<[number, string, string, string], GitHubScanRow>(
-        `SELECT s.id AS scanId,s.registry,s.repository,s.digest,s.platform,s.checks,s.state,
-      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt,
-      r.report,r.attempt AS reportAttempt,o.attempts,o.delivered_at AS deliveredAt,
-      e.state AS latestEvent,strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at) AS latestEventAt
-      FROM scans s LEFT JOIN scan_archive_results r ON r.scan_id=s.id LEFT JOIN outbox o ON o.scan_id=s.id
-      LEFT JOIN scan_events e ON s.state='running' AND o.delivered_at IS NULL
-        AND o.lease_token IS NOT NULL AND o.lease_until>?
-        AND e.seq=(SELECT seq FROM scan_events WHERE scan_id=s.id ORDER BY seq DESC LIMIT 1)
-      WHERE s.id=? AND s.subject=? AND s.scope=?`,
-      )
-      .get(this.clock(), scanId, subject, GITHUB_SCAN_SCOPE);
-
-    return row ? storedGitHubScan(row) : undefined;
+    return readOwnedGitHubScan(this.db, scanId, subject, () => this.clock());
   }
 
   state(scanId: string, subject: string): string | undefined {
@@ -2891,56 +2399,7 @@ export class ScanLedger {
       throw new TypeError('Invalid retention');
     }
 
-    return this.immediate(() => {
-      this.db
-        .prepare('DELETE FROM admission_windows WHERE minute < ?')
-        .run(Math.floor(Date.now() / 60000) - 1440);
-      this.db.prepare(`DELETE FROM scan_audit WHERE created_at < datetime('now', ?)`).run(`-${days} days`);
-
-      if (hasRequestedTagsTable(this.db)) {
-        this.db
-          .prepare(
-            `DELETE FROM scan_requested_tags WHERE scan_id IN (SELECT id FROM scans WHERE terminal_at < datetime('now', ?))`,
-          )
-          .run(`-${days} days`);
-      }
-
-      for (const table of [
-        'scan_checkpoints',
-        'scan_cve_evidence',
-        'scan_cve_policy',
-        'scan_execution_profiles',
-        'scan_check_results',
-        'scan_archive_results',
-        'scan_findings',
-        'scan_sbom_components',
-        'scan_sbom_results',
-        'scan_vuln_findings',
-        'scan_vuln_results',
-        'scan_events',
-      ]) {
-        this.db
-          .prepare(
-            `DELETE FROM ${table} WHERE scan_id IN (SELECT id FROM scans WHERE terminal_at < datetime('now', ?))`,
-          )
-          .run(`-${days} days`);
-      }
-      this.db
-        .prepare(
-          `DELETE FROM scan_results WHERE scan_id IN (SELECT id FROM scans WHERE terminal_at < datetime('now', ?))`,
-        )
-        .run(`-${days} days`);
-      this.db
-        .prepare(
-          `DELETE FROM outbox WHERE scan_id IN (SELECT id FROM scans WHERE terminal_at < datetime('now', ?))`,
-        )
-        .run(`-${days} days`);
-      const result = this.db
-        .prepare(`DELETE FROM scans WHERE terminal_at < datetime('now', ?)`)
-        .run(`-${days} days`);
-
-      return result.changes;
-    });
+    return this.immediate(() => pruneScanHistory(this.db, days));
   }
 
   close(): void {
