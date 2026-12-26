@@ -1,17 +1,15 @@
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common';
-import { REPORT_PREFERENCES_REVISION, type AuthStore, type SessionSnapshot } from '../auth/auth.store.js';
-import { abortDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
-import { originForRequest, tokenFrom } from '../auth/auth.controller.js';
-import type { Identity } from '../security/identity.js';
-import { browserIdentity, type BrowserRequest, type BrowserScanLocalOrigin } from './browser-identity.js';
+import { REPORT_PREFERENCES_REVISION, type AuthStore } from '../auth/auth.store.js';
+import type { BrowserRequest, BrowserScanLocalOrigin } from './browser-identity.js';
+import { openBrowserReportSession, type BrowserReportSession } from './browser-report-session.js';
+import { requireActiveCaller, startResponseScope } from './llm-cancellation.js';
+import { abortDiagnostic, diagnose } from './provider-diagnostic.js';
 import { translationBodyParsed } from './translation-ingress.js';
 import {
   OpenRouterProvider,
@@ -52,18 +50,7 @@ type Runtime = {
   provider(): LlmProvider;
   credentialStatus?(): PublicCredentialStatus;
 };
-type Access = { request: BrowserRequest; identity: Identity; session: SessionSnapshot };
 export type TranslationResult = { value: unknown; write(action: () => void): void; release?(): void };
-
-function requireActive(signal?: AbortSignal): void {
-  if (!signal?.aborted) {
-    return;
-  }
-
-  const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-  stoppedDiagnostic(signal, error);
-  throw error;
-}
 
 function requireCurrentSource(initial: TranslationSnapshot, snapshot: TranslationSnapshot): void {
   if (
@@ -118,7 +105,7 @@ function startDeadline(controller: AbortController, deadlineAt: number) {
       abortDeadline();
     }
 
-    requireActive(controller.signal);
+    requireActiveCaller(controller.signal);
   };
   checkDeadline();
   const timer = setTimeout(abortDeadline, Math.max(0, deadlineAt - Date.now()));
@@ -226,54 +213,31 @@ export class TranslationService {
 
     return translationEnabled(policy) ? policy : null;
   }
-  private access(request: BrowserRequest, mutation = false): Access {
+  private access(request: BrowserRequest, mutation = false): BrowserReportSession {
     if (this.localOrigin !== 'http://127.0.0.1:8081') {
       throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
     }
 
-    const identity = browserIdentity(this.auth, request, false, this.localOrigin);
-
-    if (mutation) {
-      originForRequest(request);
-
-      if (!translationBodyParsed(request)) {
-        throw new BadRequestException({ errorCode: 'LLM_INVALID_REQUEST' });
-      }
-    }
-
-    const session = this.auth.sessionForToken(tokenFrom(request) ?? '');
-
-    if (!session || session.subject !== identity.subject) {
-      throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
-    }
-
-    return { request, session, identity: { ...identity, scope: [...identity.scope, 'scan:read'] } };
-  }
-  private guard<T>(access: Access, action: () => T): T {
-    return this.auth.guardSession(
-      access.session,
-      () => {
-        if (
-          browserIdentity(this.auth, access.request, false, this.localOrigin).subject !==
-          access.identity.subject
-        ) {
-          throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
-        }
-
-        return action();
-      },
+    return openBrowserReportSession(
+      this.auth,
+      request,
+      this.localOrigin,
       TRANSLATION.busyMs,
+      mutation ? () => translationBodyParsed(request) : null,
     );
   }
   private current<T>(
-    access: Access,
+    access: BrowserReportSession,
     initial: TranslationSnapshot,
     policy: LlmPolicy | null,
     signal: AbortSignal | undefined,
     action: () => T,
   ): T {
-    return this.guard(access, () => {
-      requireActive(signal);
+    return access.guard(() => {
+      if (signal) {
+        requireActiveCaller(signal);
+      }
+
       const fresh = this.policy();
 
       if (
@@ -300,7 +264,7 @@ export class TranslationService {
     const access = this.access(request);
     // Owner/report authority precedes all operator setup metadata. Translation never
     // uses the selected summary/chat provider or opens its credential on this GET.
-    const report = this.guard(access, () =>
+    const report = access.guard(() =>
       this.reports.withSummaryReport(access.identity, scanId, (report) => report),
     );
     const policy = this.policy();
@@ -324,7 +288,7 @@ export class TranslationService {
     return {
       value,
       write: (action) =>
-        this.guard(access, () =>
+        access.guard(() =>
           this.reports.withSummaryReport(access.identity, scanId, (fresh) => {
             if (JSON.stringify(reportBinding(fresh)) !== JSON.stringify(reportBinding(report))) {
               throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
@@ -342,7 +306,7 @@ export class TranslationService {
   context(request: BrowserRequest, scanId: string, query: unknown): TranslationResult {
     const access = this.access(request),
       selection = translationQuery(query);
-    const snapshot = this.guard(access, () =>
+    const snapshot = access.guard(() =>
       this.reports.readTranslation(access.identity, scanId, selection.findingId, selection.assessmentIndex),
     );
     const policy = this.policy(),
@@ -379,7 +343,7 @@ export class TranslationService {
         throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
       }
     };
-    const snapshot = this.guard(access, () => {
+    const snapshot = access.guard(() => {
       const snapshot = this.reports.readTranslation(
         access.identity,
         scanId,
@@ -428,23 +392,8 @@ export class TranslationService {
     signal: AbortSignal,
   ): Promise<TranslationResult> {
     const { access, snapshot, policy, current } = this.authorizeGeneration(request, scanId, body);
-    const releaseCapacity = this.acquire(access.identity.subject);
-    let transferred = false,
-      released = false;
-    const release = () => {
-      if (!released) {
-        released = true;
-        releaseCapacity();
-      }
-    };
-    const controller = new AbortController(),
-      abort = () => abortDiagnostic(controller, 'caller_abort');
-    signal.addEventListener('abort', abort, { once: true });
-
-    if (signal.aborted) {
-      abort();
-    }
-
+    const scope = startResponseScope(signal, this.acquire(access.identity.subject));
+    const { controller } = scope;
     const startedAt = Date.now();
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let reservation: TranslationQuotaAttempt | undefined;
@@ -488,7 +437,7 @@ export class TranslationService {
       const translation = validateTranslationReply(raw, snapshot.text);
       current(controller.signal, () => undefined);
       const value = translationResponse(snapshot, translation, policy);
-      transferred = true;
+      const release = scope.transfer();
 
       return { value, write: (action) => current(signal, action), release };
     } catch (error) {
@@ -503,12 +452,7 @@ export class TranslationService {
       }
 
       clearTimeout(deadline);
-      signal.removeEventListener('abort', abort);
-      controller.abort();
-
-      if (!transferred) {
-        release();
-      }
+      scope.close();
     }
   }
 }

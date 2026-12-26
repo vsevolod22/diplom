@@ -1,19 +1,14 @@
-import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { followCaller, watchCaller } from './llm-cancellation.js';
 import { abortDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
+
+export { requireActiveCaller } from './llm-cancellation.js';
 
 export function stoppedRequest(signal: AbortSignal) {
   const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
   stoppedDiagnostic(signal, error);
 
   return error;
-}
-
-export function requireActiveCaller(signal: AbortSignal) {
-  if (signal.aborted) {
-    const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-    stoppedDiagnostic(signal, error);
-    throw error;
-  }
 }
 
 // Synchronous SQLite work can cross expiry before the timer gets a turn.
@@ -27,21 +22,8 @@ export function assertSummaryDeadline(expiresAt?: number): void {
   }
 }
 
-function watchCaller(signal: AbortSignal) {
-  const controller = new AbortController();
-  const abort = () => abortDiagnostic(controller, 'caller_abort');
-  signal.addEventListener('abort', abort, { once: true });
-
-  return { controller, detach: () => signal.removeEventListener('abort', abort) };
-}
-
 export function startSummaryDeadline(signal: AbortSignal, policy: { timeoutMs: number }) {
-  const { controller, detach } = watchCaller(signal);
-
-  if (signal.aborted) {
-    abortDiagnostic(controller, 'caller_abort');
-  }
-
+  const { controller, detach } = followCaller(signal);
   const expiresAt = Date.now() + policy.timeoutMs;
   const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
   let rejectStopped!: (error: unknown) => void;

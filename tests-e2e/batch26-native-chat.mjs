@@ -83,6 +83,8 @@ export const LLM_SERVICE_FILES = Object.freeze([
   'server/api/src/llm/llm-runtime.ts',
   'server/api/src/llm/llm-summary-access.ts',
   'server/api/src/llm/llm-summary-deadline.ts',
+  'server/api/src/llm/llm-cancellation.ts',
+  'server/api/src/llm/browser-report-session.ts',
   'server/api/src/llm/llm-summary-dispatch.ts',
   'server/api/src/llm/llm-summary-publication.ts',
   'server/api/src/llm/llm-summary-standalone.ts',

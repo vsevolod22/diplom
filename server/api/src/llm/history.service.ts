@@ -24,6 +24,7 @@ import { chatContext, chatTerms } from './chat-terms.js';
 import { ChatConsentRequired, chatRequest, decisionRequest, decisionSources } from './history-request.js';
 import { chatContextKey, type AdmittedAttempt } from './history-attempt.js';
 import { HistoryRuntime } from './history-runtime.js';
+import { startResponseScope } from './llm-cancellation.js';
 import { configError } from './openrouter-provider.js';
 import { resolveProviderRuntime, type LegacyProviderRuntime } from './provider-runtime.js';
 import type { LlmQuotaRuntime } from './quota-runtime.js';
@@ -375,30 +376,15 @@ export class HistoryService {
     }
 
     const { store, report, policy, consent, expected } = admission;
-    const releaseCapacity = this.acquire(access.identity.subject);
-    let transferred = false,
-      released = false;
-    const release = () => {
-      if (!released) {
-        released = true;
-        releaseCapacity();
-      }
-    };
-    const controller = new AbortController(),
-      abort = () => abortDiagnostic(controller, 'caller_abort');
-    signal.addEventListener('abort', abort, { once: true });
-
-    if (signal.aborted) {
-      abort();
-    }
-
+    const scope = startResponseScope(signal, this.acquire(access.identity.subject));
+    const { controller } = scope;
     const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
     const chat = { ...admission, access, scanId, signal: controller.signal };
     // Publication outlives the generation controller and must still follow the caller's signal.
     const publication = (head: HistoryHead, value: unknown) =>
       access.result(report, head, value, { kind: 'delivery', policy, signal, consent });
     const transfer = (result: HistoryResult, delivery: ChatDelivery) => {
-      transferred = true;
+      const release = scope.transfer();
 
       return { ...result, delivery, outputTokens: policy.outputTokens, release };
     };
@@ -511,12 +497,7 @@ export class HistoryService {
       }
 
       clearTimeout(deadline);
-      signal.removeEventListener('abort', abort);
-      controller.abort();
-
-      if (!transferred) {
-        release();
-      }
+      scope.close();
     }
   }
 }

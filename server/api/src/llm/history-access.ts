@@ -1,9 +1,8 @@
 import type { IncomingMessage } from 'node:http';
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import { originForRequest, tokenFrom } from '../auth/auth.controller.js';
+import { ConflictException } from '@nestjs/common';
 import type { AuthStore } from '../auth/auth.store.js';
-import type { Identity } from '../security/identity.js';
-import { browserIdentity, type BrowserRequest, type BrowserScanLocalOrigin } from './browser-identity.js';
+import type { BrowserRequest, BrowserScanLocalOrigin } from './browser-identity.js';
+import { openBrowserReportSession } from './browser-report-session.js';
 import { chatTerms } from './chat-terms.js';
 import { GITHUB_FULL_SUMMARY_SELECTOR } from './github-summary-context.js';
 import {
@@ -11,7 +10,6 @@ import {
   SOURCE_HISTORY_NAMESPACE,
   bytes,
   historyUnavailable,
-  invalidHistoryRequest,
   reportBinding,
   type HistoryHead,
   type ReportBinding,
@@ -20,7 +18,7 @@ import type { ChatDelivery } from './history-delivery.js';
 import { historyBodyParsed } from './history-ingress.js';
 import { ChatConsentRequired } from './history-request.js';
 import type { HistoryRuntime } from './history-runtime.js';
-import { stoppedDiagnostic } from './provider-diagnostic.js';
+import { requireActiveCaller } from './llm-cancellation.js';
 import { resolveProviderRuntime, type LegacyProviderRuntime } from './provider-runtime.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
 import type { ReportContext, ReportReader } from './report-context.js';
@@ -55,38 +53,14 @@ export function openHistoryAccess(
   mutation: boolean,
   { auth, reports, providerRuntime, runtime, localOrigin, namespace }: HistoryAuthority,
 ) {
-  const base = browserIdentity(auth, request, false, localOrigin);
-
-  if (mutation) {
-    originForRequest(request);
-
-    if (!historyBodyParsed(request as IncomingMessage & BrowserRequest)) {
-      return invalidHistoryRequest();
-    }
-  }
-
-  const session = auth.sessionForToken(tokenFrom(request) ?? '');
-
-  if (!session || session.subject !== base.subject) {
-    throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
-  }
-
-  const identity: Identity = { subject: base.subject, scope: [...base.scope, 'scan:read'] };
+  const { identity, session, guard } = openBrowserReportSession(
+    auth,
+    request,
+    localOrigin,
+    HISTORY.busyMs,
+    mutation ? () => historyBodyParsed(request as IncomingMessage & BrowserRequest) : null,
+  );
   const requiresSavedConsent = localOrigin === 'http://127.0.0.1:8081';
-  const guard = <T>(action: () => T, busyMs = 100): T =>
-    auth.guardSession(
-      session,
-      () => {
-        const current = browserIdentity(auth, request, false, localOrigin);
-
-        if (current.subject !== identity.subject) {
-          throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
-        }
-
-        return action();
-      },
-      Math.min(busyMs, HISTORY.busyMs),
-    );
 
   function readReport(scanId: string): ReportContext {
     return namespace === SOURCE_HISTORY_NAMESPACE
@@ -100,10 +74,8 @@ export function openHistoryAccess(
     signal?: AbortSignal,
     publicPolicyVersion?: string,
   ) {
-    if (signal?.aborted) {
-      const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-      stoppedDiagnostic(signal, error);
-      throw error;
+    if (signal) {
+      requireActiveCaller(signal);
     }
 
     const freshPolicy = policy === undefined ? undefined : resolveProviderRuntime(providerRuntime);
