@@ -6,6 +6,7 @@ import { constants } from 'node:fs';
 import { open, mkdir, realpath, lstat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chatModelSources, summaryModelSources } from './chat-browser-sources.mjs';
 import { BROWSER_ARGS } from './public-product-live.mjs';
 import {
   SCAN,
@@ -184,14 +185,11 @@ export const REVIEW_SOURCE = [
     'server/api/src/llm/history-summaries.ts',
     'server/api/src/llm/summary-reservation.ts',
     ...LLM_SERVICE_FILES,
+    'tests-e2e/chat-browser-sources.mjs',
     'src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx',
     'src/features/report-summary/ui/SummaryPanelView/SummaryPanelView.tsx',
-    'src/features/report-summary/model/summaryGeneration.ts',
-    'src/features/report-summary/model/summaryPresentation.ts',
-    'src/features/report-summary/model/summaryRecovery.ts',
-    'src/features/report-summary/model/summaryRequest.ts',
-    'src/features/report-summary/model/useSummaryNavigation.ts',
-    'src/features/report-summary/model/useSummaryPreferences.ts',
+    ...summaryModelSources,
+    ...chatModelSources,
     'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx',
     'src/shared/api/preferences/reportPreferences.ts',
     'src/shared/api/preferences/reportPreferenceCodec.ts',

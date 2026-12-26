@@ -1,10 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChatConsentError,
-  readChatConsent,
-  saveChatConsent,
-  subscribeChatConsent,
-} from '@/shared/api/auth/chatConsent';
+import { subscribeChatConsent } from '@/shared/api/auth/chatConsent';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
   readReportPreferences,
@@ -12,42 +7,28 @@ import {
   useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
 import { reportPreferencesCurrent } from '@/shared/api/scans/reportAutomation';
-import {
-  allowsLegacyChat,
-  ChatError,
-  createChatClient,
-  type ChatClient,
-} from '@/shared/api/scans/llmChatClient';
+import { startReportDeadline } from '@/shared/api/scans/reportDeadline';
+import { ChatError, createChatClient, type ChatClient } from '@/shared/api/scans/llmChatClient';
 import { validChatQuestion, validChatText, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { checkConsent, type ConsentResult } from './chatConsent';
-import { needsContextReadiness, readinessMatchesContext } from './chatContext';
-import { chatDraftKey, readChatDraft, saveChatDraft } from './chatDraft';
+import { useChatDraftPersistence, useScanChatDraft } from './useScanChatDraft';
 import { createChatHistoryReader, type VerifiedChatSources } from './chatHistoryReader';
 import {
-  CHAT_UNAVAILABLE_MESSAGE,
   chatErrorMessage,
   chatPresentation,
   readinessMessages,
   type ChatOperation,
   type ChatRequestPhase,
 } from './chatPresentation';
-import { checkChatReceipt, checkSavedDecision, checkSavedReply, sendChatAttempt } from './chatResponses';
 import type { ChatSnapshot } from './chatSnapshot';
-import {
-  afterConsentRead,
-  chatSubmissionBlocker,
-  consentForSend,
-  consentSaveFailure,
-  type ConsentCheck,
-  type ConsentDecision,
-  type ConsentIntent,
-  type ConsentStep,
-} from './chatSubmission';
+import { chatSubmissionBlocker } from './chatSubmission';
 import { createChatTransitions, type ChatFeedback, type HistoryRefresh } from './chatTransitions';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
 import type { SubmittedChat } from './scanChatRecovery';
+import { prepareQuestionSend } from './scanChatSend';
+import { prepareDecisionSave, synchronizeChat, type ChatAction } from './scanChatSync';
+import { useScanChatConsent } from './useScanChatConsent';
 
 type ScanChatOptions = {
   status: ScanStatus;
@@ -61,7 +42,6 @@ type ScanChatOptions = {
   loadSources?: (signal: AbortSignal) => Promise<SummarySource[]>;
 };
 
-type SendConsent = { subject: string; policyVersion: string; key: string; intent: ConsentIntent };
 type ChatRequest = { controller: AbortController; kind: ChatOperation; sentMutationId?: string };
 
 // The caller must remain inside the session/report-keyed ChatScope.
@@ -81,14 +61,8 @@ export function useScanChat({
 
   const [snapshot, setSnapshot] = useState<ChatSnapshot | null>(null);
   const [readiness, setReadiness] = useState<ChatReadiness | null>(null);
-  const [draftKey] = useState(() => chatDraftKey(status, draftScope));
-  const [question, setQuestion] = useState(() => readChatDraft(draftKey));
-  const [visibleText, setVisibleText] = useState<string>();
-  function editQuestion(value: string, text?: string) {
-    setVisibleText(text);
-    setQuestion(value);
-  }
-
+  const draft = useScanChatDraft(status, draftScope);
+  const { question, visibleText } = draft;
   const [outgoing, setOutgoing] = useState<{
     mutationId: string;
     question: string;
@@ -103,74 +77,36 @@ export function useScanChat({
   const request = useRef<ChatRequest | null>(null);
   // Survives a lost POST response or a failed verification GET, but never a session change.
   const submittedChat = useRef<SubmittedChat | null>(null);
-  useLayoutEffect(() => {
-    if (draftKey && client.current()) {
-      saveChatDraft(draftKey, pending && operation === 'chat' ? '' : question);
-    }
-  }, [client, draftKey, operation, pending, question]);
+  useChatDraftPersistence(client, draft, operation, pending);
   const generation = useRef(0);
   const questionInput = useRef<HTMLElement | null>(null);
   const chatContent = useRef<HTMLDivElement | null>(null);
   const followLatest = useRef(true);
   const verifiedSources = useRef<VerifiedChatSources | null>(null);
-  const [consent, setConsent] = useState<ConsentCheck | null>(null);
-  const consentRevision = useRef(0);
-  const [consentCheckRevision, setConsentCheckRevision] = useState(0);
-  const subject = scanSession().subject;
-  const context = snapshot?.context;
-  const policyVersion = context?.requiresSavedConsent === true ? context.policyVersion : null;
-  const consentKey = subject && policyVersion ? JSON.stringify([subject, policyVersion]) : null;
-  const activeConsent =
-    consent?.key === consentKey && consent.checkRevision === consentCheckRevision ? consent : null;
-  const consentStatus = activeConsent?.status ?? 'checking';
-  const legacyBlocked = !!context && context.requiresSavedConsent !== true && !allowsLegacyChat();
-  // A read's own invalidation is expected during the initial load.
-  const readConsentKey = pending && operation === 'read' ? null : consentKey;
-  const history = createChatHistoryReader({
-    client,
-    status,
-    transport,
-    loadSources,
-    verifiedSources,
-    current,
-  });
-  const { publicReport } = history;
+
   const transitions = createChatTransitions({
     setSnapshot,
     setReadiness,
     setSelectedIds,
-    setQuestion,
+    setQuestion: draft.setQuestion,
     setDecision,
     setFeedback,
   });
 
-  useEffect(() => {
-    if (!readConsentKey || !subject || !policyVersion) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const revision = consentCheckRevision;
-    const publish = (result: ConsentResult) => {
-      if (
-        controller.signal.aborted ||
-        revision !== consentRevision.current ||
-        scanSession().subject !== subject ||
-        !client.current() ||
-        !reportPreferencesCurrent(preferences)
-      ) {
-        return;
-      }
-
-      setConsent({ key: readConsentKey, checkRevision: revision, ...result });
-    };
-    void readChatConsent(subject, controller.signal).then(
-      (saved) => publish(checkConsent(saved, subject, policyVersion)),
-      () => publish({ status: 'read-error' }),
-    );
-
-    return () => controller.abort();
-  }, [client, consentCheckRevision, policyVersion, preferences, readConsentKey, subject]);
+  const context = snapshot?.context;
+  const consent = useScanChatConsent({
+    client,
+    preferences,
+    context,
+    reading: pending && operation === 'read',
+    message: transitions.message,
+    setConsentDialogOpen,
+  });
+  const { subject, consentKey, consentStatus, legacyBlocked } = consent;
+  const session = { client, status, current };
+  const history = createChatHistoryReader({ ...session, transport, loadSources, verifiedSources });
+  const { publicReport } = history;
+  const sync = { history, transitions, setReadiness, submittedChat };
 
   // The preloaded dialog has no scroll range while hidden. Follow the newest
   // turn on reveal unless the reader has scrolled back to an earlier answer.
@@ -182,23 +118,15 @@ export function useScanChat({
     }
   }, [visible, snapshot?.history.revision, pending, outgoing?.phase]);
 
-  function recheckConsent() {
-    setConsentCheckRevision(++consentRevision.current);
-  }
-
   function invalidate() {
-    consentRevision.current++;
+    consent.invalidate();
     generation.current++;
     verifiedSources.current = null;
     request.current?.controller.abort();
     request.current = null;
   }
 
-  async function operate(
-    kind: ChatOperation,
-    timeoutMs: number,
-    action: (signal: AbortSignal, publish: (action: () => void) => void) => Promise<void>,
-  ) {
+  async function operate(kind: ChatOperation, timeoutMs: number, action: ChatAction) {
     if (request.current || !current()) {
       return;
     }
@@ -209,19 +137,8 @@ export function useScanChat({
     setOperation(kind);
     setPending(true);
     setOutgoing(null);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
+    const deadline = startReportDeadline(controller, timeoutMs, (code) => new ChatError(code));
     const live = () => generation.current === version && !controller.signal.aborted && current();
-    const stopped = new Promise<never>((_, reject) =>
-      controller.signal.addEventListener(
-        'abort',
-        () => reject(new ChatError(timedOut ? 'TIMEOUT' : 'ABORTED')),
-        { once: true },
-      ),
-    );
     // The guarded publish callback also fences injected clients that ignore AbortSignal.
     const publish = (value: () => void) => {
       if (live()) {
@@ -229,13 +146,13 @@ export function useScanChat({
       }
     };
     try {
-      await Promise.race([action(controller.signal, publish), stopped]);
+      await deadline.wait(action(controller.signal, publish));
     } catch (error) {
       if (generation.current === version && current()) {
         transitions.failed(kind, error, request.current?.sentMutationId);
       }
     } finally {
-      clearTimeout(timer);
+      deadline.clear();
       controller.abort();
 
       if (generation.current === version) {
@@ -259,21 +176,8 @@ export function useScanChat({
       setFeedback(null);
     }
 
-    recheckConsent();
-    void operate('read', 45_000, (signal, publish) =>
-      history.synchronize(signal, snapshot, {
-        readiness: (ready) => publish(() => setReadiness(ready)),
-        discard: (reason) => publish(() => transitions.discard(reason)),
-        accept: (next) =>
-          publish(() => {
-            const settled = transitions.refreshed(snapshot, next, submittedChat.current, mode);
-
-            if (settled) {
-              submittedChat.current = null;
-            }
-          }),
-      }),
-    );
+    consent.recheck();
+    void operate('read', 45_000, synchronizeChat(sync, snapshot, mode));
   }
 
   useEffect(() => {
@@ -309,7 +213,7 @@ export function useScanChat({
     });
     const unsubscribeConsent = subscribeChatConsent((changedSubject) => {
       if (subject && changedSubject === subject) {
-        recheckConsent();
+        consent.recheck();
       }
     });
     preferencesChanged();
@@ -356,162 +260,11 @@ export function useScanChat({
     setConsentDialogOpen(false);
   }
 
-  function applyConsentDecision(key: string, outcome: ConsentDecision) {
-    if (outcome.action === 'failed') {
-      if (outcome.recheck) {
-        recheckConsent();
-      }
-
-      transitions.message(chatErrorMessage(new ChatError(outcome.code)));
-
-      return;
+  function recordSubmission(signal: AbortSignal, attempt: SubmittedChat) {
+    if (request.current?.controller.signal === signal) {
+      request.current.sentMutationId = attempt.mutationId;
+      submittedChat.current = attempt;
     }
-
-    setConsent({ key, checkRevision: consentRevision.current, ...outcome.result });
-
-    if (outcome.action === 'changed') {
-      if (outcome.result.status === 'saved') {
-        transitions.message(chatErrorMessage(new ChatError('CONSENT_CHANGED')));
-      } else {
-        setConsentDialogOpen(true);
-      }
-    }
-  }
-
-  function startChat(accepted: ChatSnapshot, authorization: SendConsent | null) {
-    const mutationId = crypto.randomUUID();
-    const initialRevision = consentRevision.current;
-    followLatest.current = true;
-    void operate('chat', 120_000, async (signal, publish) => {
-      const showPhase = (phase: ChatRequestPhase) => {
-        publish(() => setOutgoing({ mutationId, question, phase }));
-      };
-      // Display the explicit local attempt before preflight, without changing verified history or the retry draft.
-      showPhase('checking');
-
-      if (needsContextReadiness(publicReport, accepted.context)) {
-        const ready = await history.readReadiness(signal);
-        publish(() => setReadiness(ready));
-
-        if (!ready?.localReady) {
-          publish(() => transitions.message(CHAT_UNAVAILABLE_MESSAGE, { recoverable: true }));
-
-          return;
-        }
-
-        if (!readinessMatchesContext(ready, accepted.context)) {
-          throw new ChatError('STALE');
-        }
-      }
-
-      const before = await client.context(status.scanId, signal);
-      history.checkBeforeMutation(before, accepted.context, signal);
-      let grantRevision: string | undefined;
-
-      if (authorization) {
-        const { subject, policyVersion, intent, key } = authorization;
-
-        if (scanSession().subject !== subject) {
-          return;
-        }
-
-        let step: ConsentStep;
-
-        if (intent.action === 'save') {
-          step = intent;
-        } else {
-          let result: ConsentResult;
-          try {
-            result = checkConsent(await readChatConsent(subject, signal), subject, policyVersion);
-          } catch {
-            if (signal.aborted) {
-              return;
-            }
-
-            result = { status: 'read-error' };
-          }
-
-          step = afterConsentRead(intent, result);
-        }
-
-        if (step.action === 'save') {
-          try {
-            const saved = await saveChatConsent(subject, policyVersion, step.expected, signal);
-            const checked = checkConsent(saved, subject, policyVersion);
-
-            if (checked.status !== 'saved') {
-              throw new ChatConsentError('invalid-response');
-            }
-
-            step = { action: 'granted', result: checked };
-          } catch (error) {
-            if (signal.aborted) {
-              return;
-            }
-
-            step = consentSaveFailure(error);
-          }
-        }
-
-        const outcome = step;
-
-        if (outcome.action !== 'granted' || intent.action !== 'verify') {
-          publish(() => applyConsentDecision(key, outcome));
-        }
-
-        if (outcome.action !== 'granted') {
-          return;
-        }
-
-        grantRevision = outcome.result.grantRevision;
-      }
-
-      // Saving a grant invalidates its own read. All other sends require the original revision.
-      if (
-        (!authorization || authorization.intent.action === 'verify') &&
-        initialRevision !== consentRevision.current
-      ) {
-        return;
-      }
-
-      showPhase('answering');
-      const attempt: SubmittedChat = { mutationId, question, context: before };
-
-      if (request.current?.controller.signal === signal) {
-        request.current.sentMutationId = mutationId;
-        submittedChat.current = attempt;
-      }
-
-      const result = await sendChatAttempt(attempt, grantRevision, {
-        client,
-        signal,
-        current,
-        readSnapshot: history.readSnapshot,
-        onVerifying: () => showPhase('verifying'),
-        onRecovered: (recovery) => publish(() => transitions.recovered(accepted, attempt, recovery)),
-      });
-
-      if (!result) {
-        if (submittedChat.current?.mutationId === mutationId) {
-          submittedChat.current = null;
-        }
-
-        return;
-      }
-
-      if (signal.aborted || !current()) {
-        throw new ChatError('STALE');
-      }
-
-      checkChatReceipt(result, before, accepted);
-      showPhase('verifying');
-      const next = await history.readSnapshot(signal);
-      checkSavedReply(accepted.context, next, attempt, result);
-      publish(() => {
-        transitions.confirmed(accepted, next, 'chat', 'duplicate' in result);
-        submittedChat.current = null;
-      });
-    });
   }
 
   function mutate(kind: 'chat' | 'decision') {
@@ -536,21 +289,7 @@ export function useScanChat({
 
       setFeedback(null);
       followLatest.current = true;
-      const mutationId = crypto.randomUUID();
-      const ids = [...selectedIds];
-      void operate('decision', 45_000, async (signal, publish) => {
-        const before = await client.context(status.scanId, signal);
-        history.checkBeforeMutation(before, accepted.context, signal);
-        const result = await client.decision(before, value, ids, mutationId, signal);
-
-        if (signal.aborted || !current()) {
-          throw new ChatError('STALE');
-        }
-
-        const next = await history.readSnapshot(signal);
-        checkSavedDecision(accepted.context, next, mutationId, value, result);
-        publish(() => transitions.confirmed(accepted, next, 'decision', 'duplicate' in result));
-      });
+      void operate('decision', 45_000, prepareDecisionSave(session, sync, accepted, value, selectedIds));
 
       return;
     }
@@ -571,28 +310,28 @@ export function useScanChat({
       return;
     }
 
-    let authorization: SendConsent | null = null;
+    const authorization = accepted.context.requiresSavedConsent === true ? consent.prepare(confirmed) : null;
 
-    if (accepted.context.requiresSavedConsent === true) {
-      const intent = consentForSend(activeConsent, consentRevision.current, confirmed);
+    if (authorization === 'prompt') {
+      openConsentDialog();
 
-      if (intent === 'prompt') {
-        openConsentDialog();
+      return;
+    }
 
-        return;
-      }
-
-      if (!subject || !policyVersion || !consentKey) {
-        transitions.message(chatErrorMessage(new ChatError('CONSENT_CHECK_FAILED')));
-
-        return;
-      }
-
-      authorization = { subject, policyVersion, key: consentKey, intent };
+    if (authorization === 'blocked') {
+      return;
     }
 
     setFeedback(null);
-    startChat(accepted, authorization);
+    const send = prepareQuestionSend(session, sync, accepted, {
+      question,
+      authorization,
+      consent,
+      onPhase: (mutationId, phase) => setOutgoing({ mutationId, question, phase }),
+      onSubmitted: recordSubmission,
+    });
+    followLatest.current = true;
+    void operate('chat', 120_000, send);
   }
 
   function confirmConsentAndSend() {
@@ -672,7 +411,7 @@ export function useScanChat({
     refresh: () => refresh(),
     checkHistory: () => refresh('check-history'),
     mutate,
-    setQuestion: editQuestion,
+    setQuestion: draft.editQuestion,
     setDecision,
     setSelectedIds,
     questionInput,

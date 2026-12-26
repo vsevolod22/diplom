@@ -9,6 +9,7 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import { usageMatchesDisclosure, type LlmUsage } from '@/shared/api/scans/llmUsageClient';
 import { runReportMetadata } from '@/shared/api/scans/reportAutomation';
+import { startReportDeadline } from '@/shared/api/scans/reportDeadline';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import type { SavedSummaryEvidence } from './summarySourceEvidence';
 
@@ -31,27 +32,13 @@ export type SummarySession = SummaryReport & {
   onQuotaBlock: (usage: SummaryQuotaBlock | null) => void;
 };
 
-// Each operation has one deadline across all of its reads, including non-cooperative clients.
 export function summaryDeadline(controller: AbortController, milliseconds: number) {
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, milliseconds);
-  const stopped = new Promise<never>((_, reject) =>
-    controller.signal.addEventListener(
-      'abort',
-      () => reject(new SummaryError(timedOut ? 'TIMEOUT' : 'ABORTED')),
-      { once: true },
-    ),
-  );
+  const deadline = startReportDeadline(controller, milliseconds, (code) => new SummaryError(code));
 
   return {
-    wait<T>(operation: Promise<T>) {
-      return Promise.race([operation, stopped]);
-    },
+    wait: deadline.wait,
     close() {
-      clearTimeout(timer);
+      deadline.clear();
       controller.abort();
     },
   };

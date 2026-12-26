@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -8,18 +8,16 @@ import { ScanChatWidget } from '@/features/report-chat';
 import { SecurityScore } from '@/features/security-score';
 import { ScoreEvidenceContext, useScoreEvidence } from '@/features/security-score/scoreEvidence';
 import { RemediationPlan } from '@/features/remediation-plan';
-import { ImageReportPdfButton, usePdfEvidenceNavigation } from '@/features/report-pdf';
+import { usePdfEvidenceNavigation } from '@/features/report-pdf';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import {
   getStatusSnapshotGuard,
-  recoverableStatusError,
   scanStatusQueryKey,
   statusQueryOptions,
   useScanStatusHints,
 } from '@/features/scan-status';
-import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
-import { reportCoverageIds } from '@/features/scans/report/navigation';
+import { useCoverageFocus, useScoreDetails } from './detail/useDetailFocus';
 import { FindingsVisit, useFindingsVisit } from '@/features/scans/report/model/findingsVisit';
 import { ReportPageSessionExpiryContext } from '@/features/scans/report/pageSession';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
@@ -32,34 +30,27 @@ import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgres
 
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import type { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage, ScanResults, ScanStatus } from '@/shared/api/scans/scanTransport';
-import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
-import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
-import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { useDetailStatus } from './detail/useDetailStatus';
 import { TextLoadingSkeleton } from '@/shared/ui/loading/TextLoadingSkeleton';
 import { ScanReportSections } from '@/features/scans/report/sections';
-import { ScanReportOverview, scanReportOutcomeId } from './detail/ScanReportOverview/ScanReportOverview';
+import { ScanReportOverview } from './detail/ScanReportOverview/ScanReportOverview';
 import { ScanReportEvidencePage } from './detail/ScanReportEvidencePage/ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from '@/features/scan-sbom-watch';
 import { ScanReportTabs } from './detail/ScanReportTabs/ScanReportTabs';
-import {
-  cancellationErrorMessage,
-  reportPresentation,
-  statusErrorMessage,
-} from './detail/scanDetailPresentation';
+import { reportReadiness } from './detail/scanDetailReadiness';
 import { ScanCancellationControls } from './detail/ScanCancellationControls/ScanCancellationControls';
-import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader/ScanDetailHeader';
+import { renderScanStatusHeader } from './detail/ScanStatusHeader/ScanStatusHeader';
 import { ScanFindingsSection } from './detail/ScanFindingsSection/ScanFindingsSection';
 import { ScanTechnicalDetails } from './detail/ScanTechnicalDetails/ScanTechnicalDetails';
-import { ScanUpdatedStatus } from './detail/ScanUpdatedStatus/ScanUpdatedStatus';
 import { useFindingsCategory } from './detail/useFindingsCategory';
 import { useReportNavigation } from './detail/useReportNavigation';
 import { useHomeEntryScroll } from './useHomeEntryScroll';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
-import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
+import { pinnedTarget } from '@/features/saved-report/target';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -117,21 +108,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const [reportSessionExpired, setReportSessionExpired] = useState(false);
   const snapshot = scan.data;
   const evidence = useScoreEvidence(snapshot);
-  const scoreDetails = useRef<HTMLDetailsElement>(null);
-  function showScoreDetails() {
-    const details = scoreDetails.current;
-
-    if (!details || snapshotGuard.accessFailure || !snapshotGuard.retainable) {
-      return false;
-    }
-
-    details.open = true;
-    const summary = details.querySelector('summary');
-    summary?.focus({ preventScroll: true });
-    summary?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-
-    return true;
-  }
+  const { scoreDetails, showScoreDetails } = useScoreDetails(snapshotGuard);
 
   const onReportSessionExpired = useCallback(
     (error: ScanAccessError) => {
@@ -161,73 +138,12 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     },
     [demo, live, queryClient, scanId, snapshot, snapshotGuard],
   );
-  const showStatusError = scan.isError || reportSessionExpired;
-  const statusRequestPending = scan.fetchStatus !== 'idle';
-  const [retriedError, setRetriedError] = useState<number>();
-  const loadingReport = scan.isPending && enabled;
-  // With no data, a retry clears isError until it settles, but the query remembers the last failure.
-  const showStatusRetry =
-    enabled &&
-    !snapshotGuard.accessFailure &&
-    !(scan.error instanceof ScanAccessError) &&
-    (scan.isError || (scan.isPending && statusRequestPending && scan.errorUpdateCount > 0));
-  const statusHeading = useRef<HTMLHeadingElement>(null);
-  const resultsLink = useRef<HTMLAnchorElement>(null);
-  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
-  const trackCancel = useCallback(
-    (button: HTMLButtonElement | null) =>
-      trackRemoval(button, () => resultsLink.current ?? statusHeading.current),
-    [trackRemoval],
+  const status = useDetailStatus(
+    { scan, scanId, enabled, snapshotGuard },
+    cancellation,
+    reportSessionExpired,
   );
-  const trackStatusRetry = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, () => statusHeading.current),
-    [trackRemoval],
-  );
-  const trackPdfButton = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, () => statusHeading.current),
-    [trackRemoval],
-  );
-
-  const staleSnapshot =
-    scan.isRefetchError &&
-    snapshotGuard.retainable &&
-    !snapshotGuard.accessFailure &&
-    recoverableStatusError(scan.error);
-  const canShowSnapshot =
-    enabled &&
-    !snapshotGuard.accessFailure &&
-    scan.data?.scanId === scanId &&
-    (scan.isSuccess || staleSnapshot);
-  const waitingForCancelledResults =
-    canShowSnapshot &&
-    snapshotGuard.cancellationConfirmed &&
-    !!scan.data &&
-    isActiveScanState(scan.data.state);
-  const showSnapshot = canShowSnapshot && !waitingForCancelledResults;
-  const reportStatus = showSnapshot ? snapshot : undefined;
-  useLayoutEffect(() => {
-    // Consume a focus handoff when the report (and its PDF action) is replaced by a denial.
-    restoreFocus(enabled && !showStatusRetry);
-  }, [enabled, showStatusRetry, restoreFocus, showSnapshot, snapshot?.state]);
-  // Keep the toast identity across background polls. Only an explicit retry starts new feedback.
-  const backgroundRetry = staleSnapshot && retriedError !== scan.errorUpdateCount;
-  useErrorToast(
-    showStatusError && (!statusRequestPending || backgroundRetry)
-      ? statusErrorMessage({
-          reportSessionExpired,
-          waitingForCancelledResults,
-          staleSnapshot,
-          showStatusRetry,
-        })
-      : null,
-  );
-  const cancelError = cancellation.error;
-  const showCancelError =
-    showSnapshot &&
-    cancellation.isError &&
-    scan.data?.state !== 'cancelling' &&
-    scan.data?.state !== 'cancelled';
-  useErrorToast(showCancelError ? cancellationErrorMessage(cancelError) : null);
+  const { showSnapshot, reportStatus, staleSnapshot, loadingReport, focus } = status;
   const checkSnapshot = reportStatus ? scanCheckSnapshot(reportStatus) : undefined;
   const vulnEntry = checkSnapshot?.entries.find((entry) => entry.check === 'vuln');
   const report = useQuery({
@@ -236,36 +152,11 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     enabled: demo && enabled && scan.isSuccess && scan.data.scanId === scanId,
     retry: false,
   });
-  const active = showSnapshot && !!scan.data && isActiveScanState(scan.data.state);
-  const lastUpdated =
-    !demo && showSnapshot && scan.dataUpdatedAt ? new Date(scan.dataUpdatedAt).toISOString() : null;
-  const reportReady =
-    lastUpdated && !staleSnapshot && (scan.data?.state === 'completed' || scan.data?.state === 'partial');
-  const { tabbedReport, showSummary, showChat, showScore, translationStatus } = reportPresentation({
-    status: reportStatus,
-    demo,
-    live: !!live,
-    active,
-    stale: staleSnapshot,
-  });
+  const readiness = reportReadiness(scan, status, demo, !!live);
+  const { active, tabbedReport, showSummary, showChat, showScore, translationStatus } = readiness;
 
   useScanStatusHints({ demo, active, transport, queryClient, scanId, scope });
-  const wasActive = useRef(false);
-  useLayoutEffect(() => {
-    const finished = wasActive.current && reportReady;
-    wasActive.current = active;
-
-    if (!finished) {
-      return;
-    }
-
-    const focused = document.activeElement;
-
-    if (focused?.id === reportCoverageIds.disclosure && !focused.closest('[hidden], [inert]')) {
-      // The chat launcher occupies the bottom right corner of the newly published report.
-      focused.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-    }
-  }, [active, reportReady]);
+  useCoverageFocus(readiness);
 
   const reportData = demo && scan.isSuccess && report.isSuccess ? report.data : undefined;
   const { pendingChecks, coverage } = reportCoverage({ demo, active, snapshot, checkSnapshot, reportData });
@@ -315,66 +206,12 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           onClickCapture={pdfNavigation.onClickCapture}
         >
           {pdfNavigation.dialog}
-          <ScanDetailHeader
-            demo={demo}
-            title={
-              !demo && (active || waitingForCancelledResults)
-                ? 'Ход проверки'
-                : showStatusRetry && !showSnapshot
-                  ? 'Статус недоступен'
-                  : 'Отчёт по образу'
-            }
-            headingRef={statusHeading}
-            snapshot={canShowSnapshot ? scan.data : undefined}
-            stale={staleSnapshot}
-            loadingReport={loadingReport}
-            actions={
-              showStatusRetry ? (
-                <GuardedButton
-                  ref={trackStatusRetry}
-                  className="report-v2__new-scan aria-disabled:cursor-wait aria-disabled:opacity-75"
-                  aria-disabled={statusRequestPending || undefined}
-                  onClick={() => {
-                    setRetriedError(scan.errorUpdateCount);
-                    void scan.refetch({ cancelRefetch: false });
-                  }}
-                >
-                  {statusRequestPending ? 'Получаем статус…' : 'Попробовать ещё раз'}
-                </GuardedButton>
-              ) : reportStatus && isSavedScan(reportStatus) ? (
-                <ImageReportPdfButton
-                  status={reportStatus}
-                  transport={transport}
-                  demo={demo}
-                  scope={scope}
-                  onAccessLost={onReportSessionExpired}
-                  buttonRef={trackPdfButton}
-                  requestRef={pdfNavigation.requestRef}
-                />
-              ) : null
-            }
-          >
-            {waitingForCancelledResults ? (
-              <ScanDetailStatus state="cancelled" active={false}>
-                <p role="status">
-                  {statusRequestPending ? 'Загружаем результаты…' : 'Ожидаем обновления результатов.'}
-                </p>
-              </ScanDetailStatus>
-            ) : reportStatus ? (
-              <ScanDetailStatus state={reportStatus.state} active={active}>
-                {active ? <ScanProgressPanel scan={reportStatus} observedAt={scan.dataUpdatedAt} /> : null}
-                {lastUpdated ? <ScanUpdatedStatus updatedAt={lastUpdated} /> : null}
-                {reportReady ? (
-                  <p>
-                    {reportStatus.state === 'partial' ? 'Частичный отчёт готов.' : 'Отчёт готов.'}{' '}
-                    <a ref={resultsLink} href={`#${scanReportOutcomeId}`}>
-                      К результатам проверки
-                    </a>
-                  </p>
-                ) : null}
-              </ScanDetailStatus>
-            ) : null}
-          </ScanDetailHeader>
+          {renderScanStatusHeader(demo, status, readiness, {
+            transport,
+            scope,
+            onAccessLost: onReportSessionExpired,
+            requestRef: pdfNavigation.requestRef,
+          })}
           {reportStatus && !staleSnapshot ? (
             <ScanStatusAnnouncement key={JSON.stringify([demo, scope, scanId])} scan={reportStatus} />
           ) : null}
@@ -447,8 +284,8 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                   }
                   cancellation={
                     <ScanCancellationControls
-                      triggerRef={trackCancel}
-                      fallbackRef={statusHeading}
+                      triggerRef={focus.trackCancel}
+                      fallbackRef={focus.statusHeading}
                       canCancel={
                         !demo && transport.capabilities.cancel && canCancelScanState(reportStatus.state)
                       }

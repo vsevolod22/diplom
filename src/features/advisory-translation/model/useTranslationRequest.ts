@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { TranslationError } from '@/shared/api/scans/advisoryTranslationClient';
 import type { TranslationIntent } from '@/shared/api/scans/advisoryTranslationContract';
+import { startReportDeadline } from '@/shared/api/scans/reportDeadline';
 
 export type Operation = 'read' | TranslationIntent;
 
@@ -24,28 +25,14 @@ export function useTranslationRequest(current: () => boolean) {
     request.current = controller;
     const ownsRequest = () => generation.current === version;
     const live = () => ownsRequest() && !controller.signal.aborted && current();
-    let timedOut = false;
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        controller.abort();
-      },
+    const deadline = startReportDeadline(
+      controller,
       action === 'read' ? 45_000 : 120_000,
+      (code) => new TranslationError(code),
     );
-    const stopped = new Promise<never>((_, reject) =>
-      controller.signal.addEventListener(
-        'abort',
-        () => reject(new TranslationError(timedOut ? 'TIMEOUT' : 'ABORTED')),
-        { once: true },
-      ),
-    );
-
-    function wait<T>(task: Promise<T>) {
-      return Promise.race([task, stopped]);
-    }
 
     function finish(onRelease: () => void) {
-      clearTimeout(timer);
+      deadline.clear();
 
       if (ownsRequest()) {
         request.current = null;
@@ -55,7 +42,7 @@ export function useTranslationRequest(current: () => boolean) {
       controller.abort();
     }
 
-    return { signal: controller.signal, version, ownsRequest, live, wait, finish };
+    return { signal: controller.signal, version, ownsRequest, live, wait: deadline.wait, finish };
   }
 
   return { busy, begin, invalidate };

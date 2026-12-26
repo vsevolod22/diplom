@@ -5,6 +5,7 @@ import tsconfigPaths from 'vite-tsconfig-paths';
 import tailwindcss from '@tailwindcss/vite';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
+import { chatModelSources } from './chat-browser-sources.mjs';
 const dir = `tests-e2e/batch26-browser-${randomUUID()}`;
 await mkdir(dir, { mode: 0o700 });
 const server = await createServer({
@@ -15,6 +16,8 @@ const server = await createServer({
   logLevel: 'error',
 });
 const sourcePaths = [
+  'tests-e2e/chat-browser-sources.mjs',
+  ...chatModelSources,
   'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx',
   'src/features/scans/scan-a1.css',
   'src/pages/scans/scan-detail-a1.css',

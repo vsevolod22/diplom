@@ -20,14 +20,7 @@ import {
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { summaryFragmentId } from '../../model/summaryFragment';
 import { checkSummaryPublication, runSummaryGeneration } from '../../model/summaryGeneration';
-import {
-  consentRenewalMessage,
-  summaryFailure,
-  summaryPresentation,
-  usageUnknown,
-  type SummaryMessage,
-  type SummaryPostFailure,
-} from '../../model/summaryPresentation';
+import { consentRenewalMessage, summaryPresentation, usageUnknown } from '../../model/summaryPresentation';
 import {
   canReadSummary,
   readSavedSummary,
@@ -38,15 +31,14 @@ import {
   checkSummaryContext,
   checkSummaryUsage,
   readSummaryContext,
-  summaryDeadline,
   type SummaryOperation,
-  type SummaryQuotaBlock,
-  type SummaryResult,
   type SummarySession,
 } from '../../model/summaryRequest';
 import { useSummaryErrorToast } from '../../model/useSummaryErrorToast';
 import { useSummaryNavigation } from '../../model/useSummaryNavigation';
+import { useSummaryOutcome } from '../../model/useSummaryOutcome';
 import { useSummaryPreferences } from '../../model/useSummaryPreferences';
+import { useSummaryRequest } from '../../model/useSummaryRequest';
 import { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
 import { SummaryPanelView } from '../SummaryPanelView/SummaryPanelView';
 import type { SummaryPhase } from '../SummaryProgress/SummaryProgress';
@@ -100,17 +92,10 @@ function SummaryScope({
   const [operation, setOperation] = useState<SummaryOperation | null>(() => (current() ? 'lookup' : null));
   const pending = operation !== null;
   const [phase, setPhase] = useState<SummaryPhase>('context');
-  const [message, setMessage] = useState<SummaryMessage>('');
-  const [postFailure, setPostFailure] = useState<SummaryPostFailure | null>(null);
-  const [quotaBlock, setQuotaBlock] = useState<SummaryQuotaBlock | null>(null);
-  const [unsupportedReport, setUnsupportedReport] = useState(false);
-  const [missingResultContext, setMissingResultContext] = useState<SummaryContext | null>(null);
-  const missingResult = missingResultContext !== null && missingResultContext === context;
-  const [result, setResult] = useState<SummaryResult | null>(null);
-  const savedResult = result?.kind === 'saved' && !pending ? result : null;
-  const verification = useSummarySourceCheck(status, transport, client, context, savedResult);
-  const request = useRef<AbortController | null>(null);
-  const generation = useRef(0);
+  const outcome = useSummaryOutcome(context, pending);
+  const { state, postFailure } = outcome;
+  const verification = useSummarySourceCheck(status, transport, client, context, outcome.savedResult);
+  const request = useSummaryRequest(current, setOperation, setPhase, outcome.prepare);
   const contextRef = useRef<SummaryContext | null>(null);
   const initialIntent = useRef<SummaryIntent | undefined>(
     readOnlyLookup || summaryFragmentId(reportLocation?.hash ?? '') ? undefined : 'automatic',
@@ -118,7 +103,7 @@ function SummaryScope({
   const navigation = useSummaryNavigation({
     reportLocation,
     onJumpToSection,
-    resultReady: !!result && !pending,
+    resultReady: outcome.resultReady,
     pending,
     takeOptInFocus: settings.takeOptInFocus,
   });
@@ -128,7 +113,7 @@ function SummaryScope({
     client,
     preferences,
     current,
-    onQuotaBlock: setQuotaBlock,
+    onQuotaBlock: outcome.setQuotaBlock,
   };
 
   function publishContext(next: SummaryContext | null) {
@@ -136,75 +121,18 @@ function SummaryScope({
     setContext(next);
   }
 
-  function clearResult() {
-    setResult(null);
-    setPostFailure(null);
-    setQuotaBlock(null);
-  }
-
-  function invalidateRequest() {
-    generation.current++;
-    request.current?.abort();
-    request.current = null;
-  }
-
   function stop() {
-    invalidateRequest();
+    request.invalidate();
     setOperation(null);
-    clearResult();
-  }
-
-  function beginRequest(kind: SummaryOperation, recoveringFailure = false) {
-    const controller = new AbortController();
-    request.current = controller;
-    const version = ++generation.current;
-    setOperation(kind);
-
-    if (kind === 'generation') {
-      setPhase('waiting');
-      clearResult();
-      setMessage('');
-    } else {
-      setPhase('context');
-      setMissingResultContext(null);
-
-      if (!recoveringFailure) {
-        setMessage('');
-      }
-
-      setQuotaBlock(null);
-      setUnsupportedReport(false);
-    }
-
-    const timeout = kind === 'generation' ? 120_000 : recoveringFailure ? 10_000 : 45_000;
-    const deadline = summaryDeadline(controller, timeout);
-    const isLatest = () => generation.current === version;
-    const live = () => isLatest() && !controller.signal.aborted && current();
-
-    function updatePhase(next: SummaryPhase) {
-      if (live()) {
-        setPhase(next);
-      }
-    }
-
-    function finish() {
-      deadline.close();
-
-      if (isLatest()) {
-        request.current = null;
-        setOperation(null);
-      }
-    }
-
-    return { version, signal: controller.signal, wait: deadline.wait, isLatest, live, updatePhase, finish };
+    outcome.clearResult();
   }
 
   async function refresh(intent?: SummaryIntent, recoveringFailure = false) {
-    if (request.current || !current()) {
+    if (request.busy() || !current()) {
       return;
     }
 
-    const { version, signal, wait, live, updatePhase, finish } = beginRequest('lookup', recoveringFailure);
+    const { signal, wait, isLatest, live, updatePhase, finish } = request.begin('lookup', recoveringFailure);
     let accepted: SummaryContext | null = null;
     let recovered = false;
     try {
@@ -216,7 +144,7 @@ function SummaryScope({
       }
 
       if (contextRef.current && contextFence(next) !== contextFence(contextRef.current)) {
-        clearResult();
+        outcome.clearResult();
       }
 
       publishContext(next);
@@ -240,17 +168,10 @@ function SummaryScope({
           return;
         }
 
-        if (value === null) {
-          setMissingResultContext(next);
-        } else {
-          setResult({ ...value, kind: 'saved' });
-          setQuotaBlock(null);
-          setMessage('');
-          recovered = true;
-        }
+        recovered = outcome.acceptSaved(next, value);
       }
 
-      if (!intent && !recovered && (quotaBlock || usageUnknown(message))) {
+      if (!intent && !recovered && (state.quotaBlocked || usageUnknown(state.message))) {
         const usage = await wait(readSummaryUsage(status, next, signal));
 
         if (!live()) {
@@ -262,17 +183,16 @@ function SummaryScope({
     } catch (error) {
       accepted = null;
 
-      if (generation.current !== version || !current()) {
+      if (!isLatest() || !current()) {
         return;
       }
 
-      setUnsupportedReport(isUnsupportedSummaryReport(error));
+      outcome.setUnsupportedReport(isUnsupportedSummaryReport(error));
       publishContext(null);
-      setResult(null);
+      outcome.setResult(null);
 
       if (!recoveringFailure) {
-        setPostFailure(null);
-        setMessage(summaryFailure(error, 'lookup'));
+        outcome.reportFailure(error, 'lookup');
       }
     } finally {
       finish();
@@ -281,19 +201,19 @@ function SummaryScope({
     if (
       accepted?.enabled &&
       !recovered &&
-      generation.current === version &&
+      isLatest() &&
       preferences.authorized &&
       preferences.autoSummary &&
       !allowSummaryAutomation(preferences, accepted)
     ) {
-      setMessage(consentRenewalMessage(accepted));
+      outcome.setMessage(consentRenewalMessage(accepted));
     }
 
     if (
       intent &&
       !recovered &&
       accepted &&
-      generation.current === version &&
+      isLatest() &&
       allowSummaryAutomation(preferences, accepted) &&
       status.state === 'completed'
     ) {
@@ -305,8 +225,8 @@ function SummaryScope({
     function resetScope(reason: string) {
       stop();
       publishContext(null);
-      setUnsupportedReport(false);
-      setMessage(reason);
+      outcome.setUnsupportedReport(false);
+      outcome.setMessage(reason);
     }
 
     const unsubscribePreferences = subscribeReportPreferences(() => {
@@ -322,7 +242,7 @@ function SummaryScope({
 
     // Focus and reconnect never create generation intent or discard a verified cached reply.
     return () => {
-      invalidateRequest();
+      request.invalidate();
       unsubscribe();
       unsubscribePreferences();
     };
@@ -332,18 +252,18 @@ function SummaryScope({
 
   async function generate(accepted: SummaryContext, intent: SummaryIntent) {
     if (
-      unsupportedReport ||
+      state.unsupportedReport ||
       status.state !== 'completed' ||
       !accepted?.enabled ||
       !accepted.policyVersion ||
       !accepted.disclosure ||
-      request.current ||
+      request.busy() ||
       !automationCurrent(accepted)
     ) {
       return;
     }
 
-    const { signal, wait, isLatest, live, updatePhase, finish } = beginRequest('generation');
+    const { signal, wait, isLatest, live, updatePhase, finish } = request.begin('generation');
     let postStarted = false;
     let recoverAfterFailure = false;
     try {
@@ -356,7 +276,7 @@ function SummaryScope({
           onContextChange: publishContext,
           onSubmit() {
             // The submission may save a result even if its response is lost.
-            setMissingResultContext(null);
+            outcome.setMissingResultContext(null);
             postStarted = true;
           },
         }),
@@ -375,14 +295,12 @@ function SummaryScope({
       checkSummaryPublication(session, accepted, after);
 
       if (isLatest() && !signal.aborted && automationCurrent()) {
-        setResult({ ...value, kind: 'generated' });
+        outcome.setResult({ ...value, kind: 'generated' });
       }
     } catch (error) {
       if (isLatest() && current()) {
-        setUnsupportedReport(isUnsupportedSummaryReport(error));
-        const diagnostic = error instanceof SummaryError ? error.diagnostic : undefined;
-        setPostFailure(postStarted || diagnostic ? { diagnostic } : null);
-        setMessage(summaryFailure(error, 'generation'));
+        outcome.setUnsupportedReport(isUnsupportedSummaryReport(error));
+        outcome.reportFailure(error, 'generation', postStarted);
         recoverAfterFailure = postStarted && shouldRecoverSummary(session, accepted, error);
       }
     } finally {
@@ -401,7 +319,7 @@ function SummaryScope({
     if (
       !optInAvailable ||
       pending ||
-      unsupportedReport ||
+      state.unsupportedReport ||
       !current() ||
       !accepted?.enabled ||
       !(isPaidDisclosure(accepted.disclosure) || allowAutomationDisclosure(accepted.disclosure, 'summary'))
@@ -415,25 +333,21 @@ function SummaryScope({
 
   function cancel() {
     stop();
-    setMessage(new SummaryError(operation === 'lookup' ? 'LOOKUP_CANCELLED' : 'WAIT_CANCELLED'));
+    outcome.setMessage(new SummaryError(operation === 'lookup' ? 'LOOKUP_CANCELLED' : 'WAIT_CANCELLED'));
   }
 
   const view = summaryPresentation({
+    ...state,
     status,
     context,
     preferences,
     preferencesFailed,
     optInAvailable,
     optInFailed,
-    unsupportedReport,
-    message,
     operation,
-    result,
-    missingResult,
-    canCheckSaved: !missingResult && !!client.existing && canReadSummary(status, context),
-    quotaBlocked: !!quotaBlock,
+    canCheckSaved: !state.missingResult && !!client.existing && canReadSummary(status, context),
   });
-  useSummaryErrorToast(!pending && !result && current() ? view.alert : null, visible);
+  useSummaryErrorToast(!pending && !state.result && current() ? view.alert : null, visible);
   useSummaryErrorToast(view.showPreferencesRetry ? 'Не удалось загрузить настройки отчётов.' : null, visible);
 
   return (

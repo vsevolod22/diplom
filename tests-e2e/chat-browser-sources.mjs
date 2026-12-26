@@ -2,7 +2,11 @@
 export const reportSources = Object.freeze([
   'tests-e2e/chat-browser-sources.mjs',
   'src/pages/scans/detail/ScanReportTabs/ScanReportTabs.tsx',
+  'src/pages/scans/detail/ScanStatusHeader/ScanStatusHeader.tsx',
   'src/pages/scans/detail/scanDetailPresentation.ts',
+  'src/pages/scans/detail/scanDetailReadiness.ts',
+  'src/pages/scans/detail/useDetailFocus.ts',
+  'src/pages/scans/detail/useDetailStatus.ts',
   'src/pages/scans/detail/useFindingsCategory.ts',
   'src/shared/api/scans/responseBytes.ts',
   'src/shared/api/scans/scanCheckContract.ts',
@@ -11,14 +15,31 @@ export const reportSources = Object.freeze([
   'src/shared/api/scans/scanVulnContract.ts',
 ]);
 
-export const chatBrowserSources = Object.freeze([
-  ...reportSources,
+export const chatModelSources = Object.freeze([
+  'src/features/report-chat/model/useScanChat.ts',
+  'src/features/report-chat/model/useScanChatConsent.ts',
+  'src/features/report-chat/model/useScanChatDraft.ts',
+  'src/features/report-chat/model/scanChatSend.ts',
+  'src/features/report-chat/model/scanChatSync.ts',
+  'src/shared/api/scans/reportDeadline.ts',
+]);
+
+export const summaryModelSources = Object.freeze([
   'src/features/report-summary/model/summaryGeneration.ts',
   'src/features/report-summary/model/summaryPresentation.ts',
   'src/features/report-summary/model/summaryRecovery.ts',
   'src/features/report-summary/model/summaryRequest.ts',
   'src/features/report-summary/model/useSummaryNavigation.ts',
+  'src/features/report-summary/model/useSummaryOutcome.ts',
   'src/features/report-summary/model/useSummaryPreferences.ts',
+  'src/features/report-summary/model/useSummaryRequest.ts',
+]);
+
+export const chatBrowserSources = Object.freeze([
+  ...reportSources,
+  ...chatModelSources,
+  ...summaryModelSources,
+  'src/features/advisory-translation/model/useTranslationRequest.ts',
   'src/features/report-summary/ui/SummaryPanelView/SummaryPanelView.tsx',
   'src/features/scans/report/model/reportPageSnapshot.ts',
   'src/features/scans/report/sections/SbomReport/SbomPage/SbomPage.tsx',
@@ -42,4 +63,5 @@ export const chatBrowserSources = Object.freeze([
   'src/shared/api/scans/llmChatResponse.ts',
   'src/shared/api/scans/llmRequest.ts',
   'src/shared/api/scans/scanHttpError.ts',
+  'src/shared/ui/safe-markdown/CopyText.tsx',
 ]);

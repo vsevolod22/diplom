@@ -1,7 +1,8 @@
 import { Streamdown, type StreamdownProps } from 'streamdown';
 import remarkGfm from 'remark-gfm';
-import { CopyText } from './safeMarkdown';
+import { CopyText } from './CopyText';
 import { safeMarkdownUrl } from './safeMarkdownPolicy';
+import './chat-conversation.css';
 
 const components: StreamdownProps['components'] = {
   a: ({ href, children }) => {
