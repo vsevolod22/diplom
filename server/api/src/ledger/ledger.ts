@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { isDeepStrictEqual } from 'node:util';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { and, eq, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { scans } from './schema.js';
@@ -19,6 +19,7 @@ import {
 import { MAX_FINDINGS, type SecretFinding } from '../worker/secret-findings.js';
 import type { ImageSbom } from '../worker/cyclonedx-components.js';
 import { MAX_VULN_FINDINGS, PUBLIC_VULN_SOURCES, type VulnFinding } from '../worker/vuln-findings.js';
+import { legacyPackageName, vulnFindingId, vulnLocationKey } from '../worker/vuln-identity.js';
 import {
   PUBLIC_ECOSYSTEMS,
   publicOs,
@@ -28,7 +29,8 @@ import {
   type PackageEcosystem,
 } from '../worker/public-image-evidence.js';
 import { isPublicReceipt, validPublicTarget } from '../oci/public-image-policy.js';
-import { plainObject, validateAdvisoryBudget } from '../worker/vuln-advisory.js';
+import { advisoryAuthorities, advisoryVersion, plainObject, severities } from '../worker/advisory-fields.js';
+import { validateAdvisoryBudget } from '../worker/advisory-validation.js';
 import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
 import { assertArchiveDbFreshness, validateArchiveReport } from '../worker/archive-result-contract.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
@@ -137,29 +139,7 @@ export { AdmissionLimited } from './ledger-admission.js';
 export class IdempotencyConflict extends Error {}
 const MAX_SBOM_COMPONENTS = 1000;
 const IMAGE_IDENTITY_KEYS = ['registry', 'repository', 'digest', 'platform'] as const;
-const vulnSources = new Set([
-  'unknown',
-  'alpine',
-  'nvd',
-  'ghsa',
-  'npm',
-  'nodejs-security-wg',
-  'osv',
-  'cve',
-  'redhat',
-  'ubuntu',
-  'photon',
-  'amazon',
-  'oracle-oval',
-  'julia',
-  'alma',
-  'azure',
-  'rocky',
-  'cbl-mariner',
-  'bitnami',
-  'ruby-advisory-db',
-  'bottlerocket',
-]);
+const vulnSources = new Set(['unknown', ...advisoryAuthorities]);
 const sbomIdentifier = (value: unknown, max: number): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
@@ -312,20 +292,10 @@ function validateVulnerabilityResult(
           !publicPackageName(f.packageName, f.ecosystem) ||
           !publicPackageVersion(f.installedVersion) ||
           (f.fixedVersion !== null && !publicPackageVersion(f.fixedVersion))
-        : (f.ecosystem !== 'apk' && f.ecosystem !== 'npm') ||
-          typeof f.packageName !== 'string' ||
-          f.packageName.length > 128 ||
-          !(
-            f.ecosystem === 'apk'
-              ? /^[a-z0-9][a-z0-9._+-]{0,127}$/
-              : /^(?:@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)$/
-          ).test(f.packageName) ||
-          typeof f.installedVersion !== 'string' ||
-          !/^[A-Za-z0-9][A-Za-z0-9._+~:-]{0,79}$/.test(f.installedVersion) ||
-          (f.fixedVersion !== null &&
-            (typeof f.fixedVersion !== 'string' ||
-              !/^[A-Za-z0-9][A-Za-z0-9._+~:-]{0,79}$/.test(f.fixedVersion)))) ||
-      !['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(f.severity) ||
+        : !legacyPackageName(f.packageName, f.ecosystem) ||
+          !advisoryVersion(f.installedVersion) ||
+          (f.fixedVersion !== null && !advisoryVersion(f.fixedVersion))) ||
+      !severities.includes(f.severity) ||
       typeof f.provenanceRef !== 'string' ||
       !/^target-[a-f0-9]{64}$/.test(f.provenanceRef) ||
       !Array.isArray(f.severitySources) ||
@@ -339,16 +309,12 @@ function validateVulnerabilityResult(
       throw new TypeError('Invalid vulnerability finding');
     }
 
-    const key = JSON.stringify([
-      ...(archiveImage ? [archiveImage, 'linux/amd64', 'vuln'] : []),
-      f.ecosystem,
-      f.provenanceRef,
-      f.cveId,
-      f.packageName,
-      f.installedVersion,
-    ]);
+    const key = vulnLocationKey(
+      f,
+      archiveImage ? { image: archiveImage, platform: 'linux/amd64' } : undefined,
+    );
 
-    if (f.findingId !== `vuln-${createHash('sha256').update(key).digest('hex')}` || seen.has(key)) {
+    if (f.findingId !== vulnFindingId(key) || seen.has(key)) {
       throw new TypeError('Invalid or duplicate vulnerability finding');
     }
 

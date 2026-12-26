@@ -73,6 +73,62 @@ test('public CVE evidence covers the bounded ecosystem enum without raw paths/En
   }
 });
 
+test('public and standalone findings keep their distinct persisted identifiers for the same location', () => {
+  const image = `registry-1.docker.io/library/alpine@sha256:${'a'.repeat(64)}`;
+  const value = publicRaw('alpine', '3.21.3');
+  value.Results = [
+    {
+      Target: 'alpine:3.21.3 (alpine 3.21.3)',
+      Class: 'os-pkgs',
+      Type: 'alpine',
+      Packages: [{ Name: 'busybox', Version: '1.36.1-r2' }],
+      Vulnerabilities: [
+        {
+          VulnerabilityID: 'CVE-2025-12345',
+          PkgName: 'busybox',
+          InstalledVersion: '1.36.1-r2',
+          Severity: 'HIGH',
+        },
+      ],
+    },
+  ];
+  const legacy = { ...value, ArtifactName: image, Metadata: { ...value.Metadata, RepoDigests: [image] } };
+  const [standalone] = parseVulnFindings(legacy, image, 'linux/amd64');
+  const [archive] = parseVuln(value);
+  assert.equal(standalone.findingId, 'vuln-c66411c0e4d6c8d16fc20589c9f32d9a914285f3829466045ebdcdb0fc837cb1');
+  assert.equal(archive.findingId, 'vuln-9729f165773361e23d2ee239052ea90d641476aad38342c79fd0f6c7bf637324');
+  assert.equal(
+    archive.provenanceRef,
+    'target-ae95acba5bde345c874402435a5ca81d563692f5d45f4d496b49c8388662d658',
+  );
+  assert.deepEqual({ ...standalone, findingId: archive.findingId }, archive);
+});
+
+test('unknown is only an output fallback; expanded severity sources stay outside advisory-v1', () => {
+  const base = publicRaw();
+  const read = (source: string | null, vendors: Record<string, number>) =>
+    parseVuln({
+      ...base,
+      Results: [
+        {
+          ...(base.Results[0] as object),
+          Vulnerabilities: [{ ...rawVuln(), SeveritySource: source, VendorSeverity: vendors }],
+        },
+      ],
+    })[0];
+  assert.deepEqual(read(null, {}).severitySources, ['unknown']);
+  assert.throws(() => read('unknown', {}), /Invalid public severity source/);
+  assert.throws(() => read(null, { unknown: 2 }), /Invalid public severity source/);
+  const finding = read('debian', { debian: 3, nvd: 4 });
+  assert.deepEqual(finding.severitySources, ['debian', 'nvd']);
+  assert.ok(finding.advisory);
+  assert.ok(finding.advisory.limitations.includes('invalid_metadata'));
+  assert.deepEqual(
+    new Set(finding.advisory.assessments.map((row) => row.source)),
+    new Set(['unknown', 'nvd']),
+  );
+});
+
 test('public CVE unknown types, uninspected inventory, mismatched OS and unsafe sources fail closed', () => {
   const base = publicRaw();
   for (const result of [

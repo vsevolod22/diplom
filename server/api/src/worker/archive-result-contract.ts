@@ -1,4 +1,5 @@
-import { plainObject, validateAdvisoryBudget } from './vuln-advisory.js';
+import { isMember, plainObject as object, severities } from './advisory-fields.js';
+import { validateAdvisoryBudget } from './advisory-validation.js';
 import {
   PUBLIC_IMAGE_RESOURCE_POLICY,
   publicReceiptLimits,
@@ -27,7 +28,6 @@ import {
 import type { ArchiveScanReport } from './archive-scan-worker.js';
 import { isSbomDependencyGraph } from './sbom-dependency-graph.js';
 import { isImageFailureDetail } from '../oci/image-failure.js';
-const object = (value: unknown): value is Record<string, unknown> => plainObject(value);
 // Validate the same fields that the ledger will serialize, with no hidden extras.
 const exact = (value: unknown, keys: string[]): value is Record<string, unknown> =>
   object(value) &&
@@ -152,7 +152,7 @@ function validateVulnFinding(finding: unknown): string {
     !isPublicEcosystem(finding.ecosystem) ||
     !publicPackageName(finding.packageName, finding.ecosystem) ||
     !publicPackageVersion(finding.installedVersion) ||
-    !['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(finding.severity as string) ||
+    !isMember(severities, finding.severity) ||
     !validSeveritySources(finding) ||
     typeof finding.provenanceRef !== 'string' ||
     !/^target-[a-f0-9]{64}$/.test(finding.provenanceRef) ||

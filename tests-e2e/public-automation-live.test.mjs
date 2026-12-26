@@ -2064,7 +2064,9 @@ function compileFrontend(relative, imports = {}) {
       }
 
       if (name.startsWith('.')) {
-        return compileFrontend(new URL(`${name}.ts`, new URL(relative, import.meta.url)).href, imports);
+        const path = name.replace(/\.js$/, '') + '.ts';
+
+        return compileFrontend(new URL(path, new URL(relative, import.meta.url)).href, imports);
       }
 
       return sourceRequire(name);
