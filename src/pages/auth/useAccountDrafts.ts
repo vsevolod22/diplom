@@ -1,18 +1,18 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { QueryClient, UseQueryResult } from '@tanstack/react-query';
 import type { RateLimitWait } from '@/features/auth/model/useRateLimitWait';
-import type { ChatConsentRevocation } from '@/features/auth/ui/ChatConsentPanel/ChatConsentPanel';
 import type {
+  ChatConsentRevocation,
   ReportPreferencesEdit,
   ReportPreferencesSuspension,
-} from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
+} from '@/features/auth/accountDrafts';
 import type { DemoUser } from '@/shared/api/auth/demoAuth';
 import { BROWSER_SESSION_QUERY_KEY } from '@/shared/api/auth/readBrowserSession';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import type {
   AccountSecurityAction,
   AccountSecurityDraft,
-} from './ui/AccountSecurityForm/AccountSecurityForm';
+} from './ui/AccountSecurityForm/securityValidation';
 import { useAccountView } from './useAccountView';
 import type { AuthMode, AuthOperation } from './useAuthOperation';
 

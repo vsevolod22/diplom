@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useLogoutPending } from '@/shared/api/auth/useLogoutPending';
-import type { AccountSecurityAction } from './ui/AccountSecurityForm/AccountSecurityForm';
+import type { AccountSecurityAction } from './ui/AccountSecurityForm/securityValidation';
 
 export type AuthMode = 'register' | 'login' | 'account';
 export type PendingAccountAction = AccountSecurityAction | 'logout' | null;

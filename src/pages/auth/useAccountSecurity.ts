@@ -18,7 +18,7 @@ import { pendingAccountAction, startAccountAction } from './pendingAccountAction
 import type {
   AccountSecurityAction,
   AccountSecurityDraft,
-} from './ui/AccountSecurityForm/AccountSecurityForm';
+} from './ui/AccountSecurityForm/securityValidation';
 import { emptySecurityDraft, type AccountDrafts } from './useAccountDrafts';
 import type { AuthMode, AuthOperation } from './useAuthOperation';
 

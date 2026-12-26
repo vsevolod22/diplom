@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { AccountSecurityAction } from './ui/AccountSecurityForm/AccountSecurityForm';
+import type { AccountSecurityAction } from './ui/AccountSecurityForm/securityValidation';
 
 type Outcome = { notice?: string; error?: string; generation: number };
 type Pending = {
