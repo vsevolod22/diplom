@@ -21,9 +21,11 @@ import {
 vi.mock('../../../server/api/src/auth/auth.store.js', () => ({ AuthStore: class {} }));
 vi.mock('../../../server/api/src/auth/auth.controller.js', () => ({
   originForRequest: vi.fn(),
-  tokenFrom: vi.fn(),
+  tokenFrom: () => 'synthetic-cookie',
 }));
-vi.mock('../../../server/api/src/llm/browser-identity.js', () => ({ browserIdentity: vi.fn() }));
+vi.mock('../../../server/api/src/llm/browser-identity.js', () => ({
+  browserIdentity: () => ({ subject: 'alice', scope: ['scan:list'] }),
+}));
 vi.mock('../../../server/api/src/llm/history-runtime.js', () => ({ HistoryRuntime: class {} }));
 vi.mock('../../../server/api/src/llm/history-ingress.js', () => ({ historyBodyParsed: vi.fn() }));
 const { HistoryService } = await import(
@@ -31,19 +33,78 @@ const { HistoryService } = await import(
 );
 
 beforeEach(() => transitionScanSession('alice', new QueryClient(), true));
-function backendContext(metadata: object = publicMetadata, policy: unknown = publicPolicy) {
-  const scope = Object.assign(Object.create(HistoryService.prototype), {
-    localOrigin: 'http://127.0.0.1:8081',
-    reports: { read: () => ({ ...binding, profile: 'public-hub-amd64-v1', ...metadata }) },
-    runtime: { readStore: () => ({ readSnapshot: () => history }) },
-    providerRuntime: { policy: () => policy },
-    access: () => ({ identity: { subject: 'alice' } }),
-    guard: (_access: unknown, action: () => unknown) => action(),
-    result: (_access: unknown, _report: unknown, _head: unknown, value: unknown) => ({ value }),
-  });
+function prepareContext(metadata: object = publicMetadata, policy: unknown = publicPolicy) {
+  const session = { subject: 'alice' };
+  const auth = {
+    sessionForToken: (token: string) => (token === 'synthetic-cookie' ? session : null),
+    guardSession: vi.fn((snapshot: unknown, action: () => unknown) => {
+      expect(snapshot).toBe(session);
 
-  return HistoryService.prototype.context.call(scope, {}, binding.scanId).value;
+      return action();
+    }),
+  };
+  const report = { ...binding, profile: 'public-hub-amd64-v1', ...metadata };
+  const read = vi.fn(() => report);
+  const store = {
+    readSnapshot: vi.fn(() => history),
+    guardHead: vi.fn((_owner: string, _id: string, _epoch: string, _revision: number, publish: () => void) =>
+      publish(),
+    ),
+  };
+  const service = new HistoryService(
+    auth,
+    { read },
+    { policy: () => policy },
+    {},
+    () => {
+      throw new Error('A context read must not acquire a generation slot');
+    },
+    'http://127.0.0.1:8081',
+    { readStore: () => store },
+  );
+  const result = service.context({ headers: {}, socket: {} }, binding.scanId);
+  expect(auth.guardSession).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledWith(
+    { subject: 'alice', scope: ['scan:list', 'scan:read'] },
+    binding.scanId,
+    100,
+  );
+  expect(store.readSnapshot).toHaveBeenCalledWith('alice', binding.scanId, undefined);
+
+  return { result, read, report, auth, store };
 }
+
+function backendContext(metadata?: object, policy?: unknown) {
+  const { result, read, auth, store } = prepareContext(metadata, policy);
+  const publish = vi.fn();
+  result.write(publish);
+  expect(auth.guardSession).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.guardHead).toHaveBeenCalledWith(
+    'alice',
+    binding.scanId,
+    epoch,
+    history.revision,
+    publish,
+    undefined,
+  );
+  expect(publish).toHaveBeenCalledTimes(1);
+
+  return result.value;
+}
+
+it('does not publish the prepared context after the saved report changes', () => {
+  const { result, read, report, store } = prepareContext();
+  read.mockReturnValueOnce({ ...report, reportVersion: 'd'.repeat(64) });
+  const publish = vi.fn();
+  expect(() => result.write(publish)).toThrow(
+    expect.objectContaining({
+      response: { errorCode: 'LLM_STALE_REPORT' },
+    }),
+  );
+  expect(store.guardHead).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+});
 
 it('accepts the actual HistoryService.context public wire via the real cookie client: Dots/Atlas/no-training, complete counts and saved coverage', async () => {
   const wire = backendContext();
