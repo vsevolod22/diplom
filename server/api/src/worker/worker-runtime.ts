@@ -1,5 +1,3 @@
-import { spawnSync } from 'node:child_process';
-
 import { connect } from 'node:net';
 import {
   writeFileSync,
@@ -18,6 +16,7 @@ import { recoverArchiveScratch } from '../oci/bounded-image-archive.js';
 import { PUBLIC_IMAGE_LIMITS } from '../oci/public-image-policy.js';
 import { NGINX_LOCAL_POLICY } from '../oci/nginx-local-policy.js';
 import { configuredDbRelease, dbReleaseTrust } from './vuln-db-config.js';
+import { hasPinnedScanner } from './scanner-version.js';
 import { PRODUCTION_DB_TRUST_ANCHOR, type DbTrustAnchor } from './vuln-db-trust.js';
 
 const localReady = '/data/nginx-local.ready';
@@ -147,15 +146,8 @@ export async function runWorker(
   }
 
   await recoverArchiveScratch();
-  const version = spawnSync('/usr/local/bin/trivy', ['--version'], {
-    timeout: 5000,
-    maxBuffer: 4096,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp' },
-  });
 
-  if (version.status !== 0 || !/^Version: 0\.69\.3\r?$/m.test(version.stdout ?? '')) {
+  if (!hasPinnedScanner()) {
     throw new Error('Scanner binary unavailable');
   }
 

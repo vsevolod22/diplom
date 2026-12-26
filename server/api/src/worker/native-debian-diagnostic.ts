@@ -1,19 +1,16 @@
 // Explicit opt-in diagnostic executable. Never writes scanner JSON, findings or DB rows.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, symlink, lstat, stat } from 'node:fs/promises';
 import { preparePublicImageArchive } from '../oci/public-image-archive.js';
 import { validateArchiveJson, validateArchiveSbom } from '../oci/archive-identity.js';
 import { runArchiveProcess } from './archive-process.js';
+import { hasPinnedScanner } from './scanner-version.js';
 import { parseImageSbom } from './cyclonedx-components.js';
-import { parseVulnFindings, PUBLIC_VULN_SOURCES } from './vuln-findings.js';
-import {
-  publicOs,
-  publicPackageName,
-  publicPackageVersion,
-  publicResultEcosystem,
-} from './public-image-evidence.js';
+import { parseVulnFindings } from './vuln-findings.js';
+import { publicOs } from './public-image-evidence.js';
+import { inspectDebianComponents, inspectDebianResults } from './debian-diagnostic-counts.js';
 import { buildVulnConfig } from './worker-runtime.js';
 import { localDbTrustAnchorFromEnv } from './vuln-db-trust.js';
 import { preflightVulnDbBundle } from './vuln-db-bundle.js';
@@ -23,19 +20,6 @@ import type { ArchiveScanReport } from './archive-scan-worker.js';
 import { auditArchiveScratch } from './archive-scratch.js';
 import { PUBLIC_IMAGE_LIMITS } from '../oci/public-image-policy.js';
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const counter = () => {
-  const counts: Record<string, number> = {};
-
-  return {
-    counts,
-    add(label: string) {
-      counts[label] = (counts[label] ?? 0) + 1;
-    },
-  };
-};
 const failures: Record<string, string> = {
   'Invalid public SBOM identity': 'SBOM_IDENTITY',
   'Mismatched public SBOM identity': 'SBOM_PACKAGE_IDENTITY',
@@ -60,15 +44,8 @@ const rejected = (error: unknown) =>
 
 async function main() {
   const signal = AbortSignal.timeout(540_000);
-  const scanner = spawnSync('/usr/local/bin/trivy', ['--version'], {
-    timeout: 5000,
-    maxBuffer: 4096,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp' },
-  });
 
-  if (scanner.status !== 0 || !/^Version: 0\.69\.3\r?$/m.test(scanner.stdout ?? '')) {
+  if (!hasPinnedScanner()) {
     throw Error('scanner');
   }
 
@@ -165,100 +142,7 @@ async function main() {
 
       if (check === 'sbom') {
         validateArchiveSbom(value, binding);
-        const bom = value as Record<string, unknown>;
-        const components = array(bom.components);
-        const osItems = components.filter(
-          (item) => object(item) && item.type === 'operating-system',
-        ) as Record<string, unknown>[];
-        const os =
-          osItems.length === 1 ? publicOs({ Family: osItems[0].name, Name: osItems[0].version }) : undefined;
-        const issues = counter();
-        for (const item of components) {
-          if (!object(item)) {
-            issues.add('COMPONENT_NOT_OBJECT');
-            continue;
-          }
-
-          if (item.type === 'operating-system') {
-            continue;
-          }
-
-          if (item.type !== 'library') {
-            issues.add('COMPONENT_TYPE');
-          }
-
-          if (!publicPackageVersion(item.version)) {
-            issues.add('VERSION_GRAMMAR');
-          }
-
-          if (typeof item.purl !== 'string') {
-            issues.add('PURL_MISSING');
-            continue;
-          }
-
-          const match = /^pkg:([a-z]+)\/([^?#]+)@([^/?#]+)(?:\?([^#]+))?$/.exec(item.purl);
-
-          if (!match) {
-            issues.add('PURL_SHAPE');
-            continue;
-          }
-
-          if (match[1] !== 'deb') {
-            issues.add('NON_DEB_COMPONENT');
-            continue;
-          }
-
-          const path = decodeURIComponent(match[2]),
-            version = decodeURIComponent(match[3]);
-
-          if (version !== item.version) {
-            issues.add('PURL_VERSION_MISMATCH');
-          }
-
-          const purlEpoch = new URLSearchParams(match[4] ?? '').get('epoch');
-
-          if (purlEpoch && `${purlEpoch}:${version}` === item.version) {
-            issues.add('PURL_EPOCH_VERSION_MATCH');
-          }
-
-          if (path !== `${os?.name}/${item.name}`) {
-            issues.add('PURL_NAME_MISMATCH');
-          }
-
-          if (!publicPackageName(item.name, 'deb')) {
-            issues.add('NAME_GRAMMAR');
-          }
-
-          const qualifiers = new URLSearchParams(match[4] ?? '');
-
-          if ([...qualifiers].length !== 2) {
-            issues.add('QUALIFIER_COUNT');
-          }
-
-          for (const key of qualifiers.keys()) {
-            issues.add(
-              key === 'arch'
-                ? 'QUALIFIER_ARCH'
-                : key === 'distro'
-                  ? 'QUALIFIER_DISTRO'
-                  : key === 'epoch'
-                    ? 'QUALIFIER_EPOCH'
-                    : 'QUALIFIER_OTHER',
-            );
-          }
-
-          if (!['amd64', 'all'].includes(qualifiers.get('arch') ?? '')) {
-            issues.add('ARCH_MISMATCH');
-          }
-
-          if (![os?.version, `${os?.name}-${os?.version}`].includes(qualifiers.get('distro') ?? '')) {
-            issues.add('DISTRO_MISMATCH');
-          }
-
-          if (qualifiers.has('epoch')) {
-            issues.add(/^[0-9]+$/.test(qualifiers.get('epoch') ?? '') ? 'EPOCH_NUMERIC' : 'EPOCH_INVALID');
-          }
-        }
+        const counts = inspectDebianComponents((value as Record<string, unknown>).components);
         let normalized: Record<string, unknown>;
         try {
           const result = parseImageSbom(value, image, 'linux/amd64', binding);
@@ -288,153 +172,12 @@ async function main() {
         } catch (error) {
           normalized = { label: rejected(error) };
         }
-        summary.sbom = {
-          ...stats,
-          identityVerified: true,
-          components: components.length,
-          osComponents: osItems.length,
-          osSupported: !!os,
-          issues: issues.counts,
-          normalized,
-        };
+        summary.sbom = { ...stats, identityVerified: true, ...counts, normalized };
       } else {
         const raw = validateArchiveJson(value, binding);
         const metadata = raw.Metadata as Record<string, unknown>;
         const os = publicOs(metadata.OS);
-        const issues = counter();
-        let packages = 0,
-          vulnerabilities = 0;
-        for (const result of array(raw.Results)) {
-          if (!object(result)) {
-            issues.add('RESULT_NOT_OBJECT');
-            continue;
-          }
-
-          let ecosystem;
-          try {
-            ecosystem = publicResultEcosystem(result, os?.name);
-          } catch {
-            issues.add('RESULT_TYPE_UNSUPPORTED');
-            continue;
-          }
-          issues.add(ecosystem === 'deb' ? 'DEB_RESULT' : 'NON_DEB_RESULT');
-          const inventory = array(result.Packages);
-          packages += inventory.length;
-          for (const pkg of inventory) {
-            if (!object(pkg)) {
-              issues.add('PACKAGE_NOT_OBJECT');
-              continue;
-            }
-
-            if (!publicPackageName(pkg.Name, ecosystem)) {
-              issues.add('NAME_GRAMMAR');
-            }
-
-            if (!publicPackageVersion(pkg.Version)) {
-              issues.add('VERSION_GRAMMAR');
-            }
-
-            if (pkg.Epoch !== undefined) {
-              issues.add(
-                typeof pkg.Epoch === 'number' && Number.isSafeInteger(pkg.Epoch)
-                  ? 'PACKAGE_EPOCH_INTEGER'
-                  : 'PACKAGE_EPOCH_OTHER',
-              );
-            }
-
-            if (pkg.Release !== undefined) {
-              issues.add(
-                typeof pkg.Release === 'string' && pkg.Release.length > 0
-                  ? 'PACKAGE_RELEASE_STRING'
-                  : 'PACKAGE_RELEASE_OTHER',
-              );
-            }
-          }
-          for (const vuln of array(result.Vulnerabilities)) {
-            vulnerabilities++;
-
-            if (!object(vuln)) {
-              issues.add('VULN_NOT_OBJECT');
-              continue;
-            }
-
-            if (!/^CVE-[0-9]{4}-[0-9]{4,12}$/.test(String(vuln.VulnerabilityID))) {
-              issues.add('NON_CVE_ID');
-              issues.add(
-                /^TEMP-[0-9]{7}-[A-F0-9]{6}$/.test(String(vuln.VulnerabilityID))
-                  ? 'DEBIAN_TEMP_ID'
-                  : /^GHSA-[a-z0-9-]+$/.test(String(vuln.VulnerabilityID))
-                    ? 'GHSA_ID'
-                    : 'OTHER_ID',
-              );
-            }
-
-            if (!publicPackageName(vuln.PkgName, ecosystem)) {
-              issues.add('VULN_NAME_GRAMMAR');
-            }
-
-            if (!publicPackageVersion(vuln.InstalledVersion)) {
-              issues.add('VULN_VERSION_GRAMMAR');
-            }
-
-            if (vuln.PkgPath !== undefined) {
-              issues.add(
-                typeof vuln.PkgPath === 'string' && vuln.PkgPath.length === 0
-                  ? 'PKG_PATH_EMPTY'
-                  : 'PKG_PATH_PRESENT',
-              );
-            }
-
-            if (vuln.SeveritySource != null && !PUBLIC_VULN_SOURCES.includes(String(vuln.SeveritySource))) {
-              issues.add('SEVERITY_SOURCE_UNKNOWN');
-            }
-
-            if (object(vuln.VendorSeverity)) {
-              for (const [source, level] of Object.entries(vuln.VendorSeverity)) {
-                if (!PUBLIC_VULN_SOURCES.includes(source)) {
-                  issues.add('VENDOR_SOURCE_UNKNOWN');
-                }
-
-                if (!Number.isInteger(level) || (level as number) < 0 || (level as number) > 4) {
-                  issues.add('VENDOR_LEVEL_INVALID');
-                }
-              }
-            }
-
-            if (
-              !inventory.some(
-                (pkg) => object(pkg) && pkg.Name === vuln.PkgName && pkg.Version === vuln.InstalledVersion,
-              )
-            ) {
-              issues.add('EXACT_INVENTORY_MISMATCH');
-
-              if (
-                inventory.some(
-                  (pkg) =>
-                    object(pkg) &&
-                    pkg.Name === vuln.PkgName &&
-                    Number.isSafeInteger(pkg.Epoch) &&
-                    (pkg.Epoch as number) > 0 &&
-                    `${pkg.Epoch}:${pkg.Version}` === vuln.InstalledVersion,
-                )
-              ) {
-                issues.add('EPOCH_INVENTORY_MATCH');
-              }
-
-              if (
-                inventory.some(
-                  (pkg) =>
-                    object(pkg) &&
-                    pkg.Name === vuln.PkgName &&
-                    `${typeof pkg.Epoch === 'number' && pkg.Epoch > 0 ? `${pkg.Epoch}:` : ''}${pkg.Version}${typeof pkg.Release === 'string' && pkg.Release ? `-${pkg.Release}` : ''}` ===
-                      vuln.InstalledVersion,
-                )
-              ) {
-                issues.add('CANONICAL_DEBIAN_INVENTORY_MATCH');
-              }
-            }
-          }
-        }
+        const counts = inspectDebianResults(raw.Results, os?.name);
         let normalized: Record<string, unknown>;
         try {
           const findings = parseVulnFindings(value, image, 'linux/amd64', binding);
@@ -476,16 +219,7 @@ async function main() {
         } catch (error) {
           normalized = { label: rejected(error) };
         }
-        summary.vuln = {
-          ...stats,
-          identityVerified: true,
-          osSupported: !!os,
-          results: array(raw.Results).length,
-          packages,
-          vulnerabilities,
-          issues: issues.counts,
-          normalized,
-        };
+        summary.vuln = { ...stats, identityVerified: true, osSupported: !!os, ...counts, normalized };
       }
 
       await auditArchiveScratch(archive.directory, `${options.cacheDir}/db`, undefined, PUBLIC_IMAGE_LIMITS);

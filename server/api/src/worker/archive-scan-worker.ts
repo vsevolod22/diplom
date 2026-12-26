@@ -1,173 +1,46 @@
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdir, open, stat, symlink } from 'node:fs/promises';
+import { lstat, mkdir, symlink } from 'node:fs/promises';
 import {
   prepareNginxArchive,
   NGINX_ARCHIVE_TARGET,
   type ArchiveTarget,
-  type ArchiveReceipt,
 } from '../oci/bounded-image-archive.js';
-import { validateArchiveJson, type ArchiveBinding } from '../oci/archive-identity.js';
+import { validateArchiveJson } from '../oci/archive-identity.js';
+import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
 import { ARCHIVE_LIMITS } from '../oci/layer-tar-validator.js';
 import { preparePublicImageArchive } from '../oci/public-image-archive.js';
 import {
   PUBLIC_IMAGE_LIMITS,
   PUBLIC_IMAGE_RESOURCE_POLICY,
-  publicReceiptLimits,
   isPublicReceipt,
   validPublicTarget,
   type PublicImageTarget,
 } from '../oci/public-image-policy.js';
 import { ARCHIVE_CHECKS, inCheckOrder, type ArchiveCheck } from '../scans/scan-checks.js';
-import { publicOs } from './public-image-evidence.js';
-import { MissingPackageInventory, parseImageSbom, type ImageSbom } from './cyclonedx-components.js';
-import { parseSecretFindings, type SecretFinding } from './secret-findings.js';
-import { parseVulnFindings, type VulnFinding } from './vuln-findings.js';
-import { assertDbFreshness, preflightVulnDbBundle, type VerifiedDbIdentity } from './vuln-db-bundle.js';
+import { MissingPackageInventory, parseImageSbom } from './cyclonedx-components.js';
+import { parseSecretFindings } from './secret-findings.js';
+import { assertDbFreshness, type VerifiedDbIdentity } from './vuln-db-bundle.js';
 import type { VulnScanOptions } from './vuln-worker.js';
+import { CURRENT_DB_POLICY, LEGACY_DB_POLICY, evaluateDbPolicy } from './cve-db-policy.mjs';
+import { invokeArchiveScanner, requireArchiveScanner, verifiedDb } from './archive-input.js';
 import {
-  CURRENT_DB_POLICY,
-  LEGACY_DB_POLICY,
-  evaluateDbPolicy,
-  type DbPolicyReceipt,
-} from './cve-db-policy.mjs';
-import { runArchiveProcess } from './archive-process.js';
+  nginxVulnOutcome,
+  publicVulnOutcome,
+  type ArchiveOs,
+  type ArchiveScanReport,
+  type Failure,
+} from './archive-outcomes.js';
 import { auditArchiveScratch, JAVA_INDEX } from './archive-scratch.js';
 
-import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
-
-type Failure = {
-  outcome: 'failed';
-  reason: 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'DB_UNAVAILABLE';
-  failureDetail?: ImageFailureDetail;
-};
-type Unsupported = {
-  outcome: 'unsupported';
-  reason: 'OS_EOL' | 'OS_UNKNOWN' | 'NODE_INVENTORY_ABSENT' | 'NODE_INVENTORY_UNKNOWN';
-};
-export type ArchiveScanReport = {
-  receipt: ArchiveReceipt;
-  scannerVersion: '0.69.3';
-  checkedAt: number;
-  metrics: Awaited<ReturnType<typeof prepareNginxArchive>>['metrics'] & { scratchPeak: number };
-  secret?: { outcome: 'checked'; findings: SecretFinding[] } | Failure;
-  sbom?:
-    | { outcome: 'checked'; sbom: ImageSbom }
-    | { outcome: 'unsupported'; reason: 'SBOM_INVENTORY_UNKNOWN' }
-    | Failure;
-  vuln?:
-    | {
-        outcome: 'checked';
-        findings: VulnFinding[];
-        db: Readonly<VerifiedDbIdentity>;
-        os: { outcome: 'checked' };
-        node: { outcome: 'checked' } | Unsupported;
-        dbPolicy?: DbPolicyReceipt;
-      }
-    | ((Failure | Unsupported) & {
-        db?: Readonly<VerifiedDbIdentity>;
-        os?: Unsupported;
-        node?: Unsupported;
-        dbPolicy?: DbPolicyReceipt;
-      });
-};
+export type { ArchiveScanReport };
 
 const failure = (reason: Failure['reason'] = 'SCAN_FAILED'): Failure => ({ outcome: 'failed', reason });
-
-async function verifiedArchive(binding: ArchiveBinding): Promise<void> {
-  const file = await open(binding.archivePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const before = await file.stat();
-
-    if (
-      !before.isFile() ||
-      before.size > (publicReceiptLimits(binding.receipt) ?? ARCHIVE_LIMITS).archiveBytes ||
-      before.mode & 0o222
-    ) {
-      throw new Error('Invalid archive');
-    }
-
-    const hash = createHash('sha256');
-    for await (const chunk of file.createReadStream({ autoClose: false })) {
-      hash.update(chunk);
-    }
-    const after = await file.stat();
-
-    if (
-      `sha256:${hash.digest('hex')}` !== binding.receipt.archiveSha256 ||
-      before.size !== after.size ||
-      before.ino !== after.ino ||
-      before.mtimeMs !== after.mtimeMs ||
-      before.ctimeMs !== after.ctimeMs
-    ) {
-      throw new Error('Invalid archive');
-    }
-  } finally {
-    await file.close();
-  }
-}
-
-async function verifiedDb(options: VulnScanOptions) {
-  const result = await preflightVulnDbBundle({
-    ...options.trust,
-    directory: options.releaseDir,
-    policy: options.policy ?? LEGACY_DB_POLICY,
-  });
-  const mount = await lstat(`${options.cacheDir}/db`);
-
-  if (!mount.isDirectory() || mount.isSymbolicLink()) {
-    throw new Error('Invalid DB mount');
-  }
-
-  for (const name of ['metadata.json', 'trivy.db']) {
-    const source = await stat(`${options.releaseDir}/db/${name}`),
-      mounted = await lstat(`${options.cacheDir}/db/${name}`);
-
-    if (
-      !mounted.isFile() ||
-      mounted.isSymbolicLink() ||
-      source.dev !== mounted.dev ||
-      source.ino !== mounted.ino
-    ) {
-      throw new Error('Invalid DB mount');
-    }
-  }
-
-  return result.identity;
-}
-
-async function invoke(
-  check: ArchiveCheck,
-  binding: ArchiveBinding,
-  directory: string,
-  signal: AbortSignal,
-): Promise<unknown> {
-  await verifiedArchive(binding);
-
-  return runArchiveProcess(check, binding.archivePath, directory, signal);
-}
-
-function requireArchiveScanner(): void {
-  const binary = spawnSync('/usr/local/bin/trivy', ['--version'], {
-    timeout: 5000,
-    maxBuffer: 4096,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp' },
-  });
-
-  if (binary.status !== 0 || !/^Version: 0\.69\.3\r?$/m.test(binary.stdout ?? '')) {
-    throw new Error('Archive scanner unavailable');
-  }
-}
 
 // Internal lifecycle injection exercises runner -> ledger failures without network/Trivy.
 // HTTP callers and production options cannot supply these dependencies.
 const archiveLifecycle = {
   requireScanner: requireArchiveScanner,
   prepare: prepareNginxArchive,
-  invoke,
+  invoke: invokeArchiveScanner,
   verifiedDb,
   audit: auditArchiveScratch,
 };
@@ -226,101 +99,6 @@ export async function scanPublicImageArchive(
     },
     true,
   );
-}
-
-type ArchiveOs = { Family?: string; Name?: string; EOSL?: boolean };
-type VulnOutcome = NonNullable<ArchiveScanReport['vuln']>;
-
-function publicVulnOutcome(
-  os: ArchiveOs | undefined,
-  raw: Record<string, unknown>,
-  targetImage: string,
-  binding: ArchiveBinding,
-  db: Readonly<VerifiedDbIdentity>,
-): VulnOutcome {
-  const evidence = publicOs(os);
-  // Missing/unknown OS is explicitly not a checked zero; no language
-  // inventory absence is inferred from a tag or an omitted analyzer.
-  const nodeUnknown: Unsupported = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
-
-  if (!evidence) {
-    return {
-      outcome: 'unsupported',
-      reason: 'OS_UNKNOWN',
-      db,
-      os: { outcome: 'unsupported', reason: 'OS_UNKNOWN' },
-      node: nodeUnknown,
-    };
-  }
-
-  // Public reports still require valid findings and inventory data for EOL systems.
-  const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
-  const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
-  const node = results.some(
-    (result) =>
-      ['node-pkg', 'npm', 'yarn', 'pnpm'].includes(result.Type ?? '') && (result.Packages?.length ?? 0) > 0,
-  );
-  const nodeCoverage = node ? { outcome: 'checked' as const } : nodeUnknown;
-
-  if (evidence.eol) {
-    return {
-      outcome: 'unsupported',
-      reason: 'OS_EOL',
-      db,
-      os: { outcome: 'unsupported', reason: 'OS_EOL' },
-      node: nodeUnknown,
-    };
-  }
-
-  return { outcome: 'checked', findings, db, os: { outcome: 'checked' }, node: nodeCoverage };
-}
-
-function nginxVulnOutcome(
-  os: ArchiveOs | undefined,
-  raw: Record<string, unknown>,
-  targetImage: string,
-  binding: ArchiveBinding,
-  dbBefore: Readonly<VerifiedDbIdentity> | undefined,
-  dbAfter: Readonly<VerifiedDbIdentity>,
-): VulnOutcome {
-  if (
-    !os ||
-    Array.isArray(os) ||
-    os.Family !== 'alpine' ||
-    typeof os.Name !== 'string' ||
-    !/^3\.[0-9]+\.[0-9]+$/.test(os.Name) ||
-    (os.EOSL !== undefined && typeof os.EOSL !== 'boolean')
-  ) {
-    throw new Error('Invalid OS evidence');
-  }
-
-  // Pinned Trivy 0.69.3 omits false EOSL; only a validated true is EOL evidence.
-  // Missing/unknown/malformed required OS evidence is failed, not unsupported.
-  if (os.EOSL === true) {
-    const reason = 'OS_EOL';
-
-    return {
-      outcome: 'unsupported',
-      reason,
-      db: dbBefore,
-      os: { outcome: 'unsupported', reason },
-      node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
-    };
-  }
-
-  const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
-  const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
-  const node = results.some(
-    (result) => result.Type === 'node-pkg' && result.Packages && result.Packages.length > 0,
-  );
-
-  return {
-    outcome: 'checked',
-    findings,
-    db: dbAfter,
-    os: { outcome: 'checked' },
-    node: node ? { outcome: 'checked' } : { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
-  };
 }
 
 type Lifecycle = Omit<typeof archiveLifecycle, 'prepare'> &
