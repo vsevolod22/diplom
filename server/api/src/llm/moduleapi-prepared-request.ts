@@ -1,5 +1,5 @@
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import type { HistoryContext } from './history-context.js';
 import { chatReportSourcesFit, validateChatReply } from './history-contract.js';
 import { exact, invalidChatReply, object } from './response.js';

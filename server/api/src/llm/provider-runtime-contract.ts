@@ -6,7 +6,7 @@ import type { LlmPolicy, disclosure } from './policy.js';
 import type { ChatReceipt, OpenAiDisclosure, ModuleApiDisclosure } from './provider-browser-contract.js';
 import type { QuotaBindings, QuotaLedger, QuotaSnapshot } from './quota-ledger.js';
 import type { Vector } from './quota-policy.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 
 export type OpenAiSummaryPolicy = Readonly<{

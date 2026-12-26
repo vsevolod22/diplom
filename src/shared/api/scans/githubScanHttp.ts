@@ -1,12 +1,11 @@
-import { z } from 'zod';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { readGitHubGenerationFailure, type GitHubGenerationFailure } from './githubGenerationFailure';
 import { GITHUB_SCANS_PATH } from './githubScanIdentity';
+import { creationLimit, type GitHubCreationLimit } from './githubCreateContract';
+
+export type { GitHubCreationLimit };
 
 const REQUEST_TIMEOUT_MS = 15_000;
-
-const creationLimit = z.enum(['account-minute', 'account-active', 'github-active', 'capacity']);
-export type GitHubCreationLimit = z.infer<typeof creationLimit>;
 
 export class GitHubScanHttpError extends Error {
   constructor(

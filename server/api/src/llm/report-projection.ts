@@ -1,42 +1,11 @@
-import type { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
-import type { PublicIdentifierCounts } from '../scans/public-vulnerability-identifiers.js';
 import { CEILINGS } from './policy.js';
+import type { ReportBinding, ReportContext } from './report-contract.js';
 import type { ReportEvidence } from './report-evidence.js';
-import type { PublicFindingCounts, SafeFinding } from './report-findings.js';
-import { contextLimit, MAX_REPORT_BYTES, type Check } from './report-validation.js';
+import type { PublicFindingCounts } from './report-findings.js';
+import { contextLimit, MAX_REPORT_BYTES } from './report-validation.js';
 
-export type ReportContext = {
-  scanId: string;
-  digest: string;
-  platform: string;
-  reportVersion: string;
-  state: string;
-  requestedChecks: Check[];
-  coverage: Record<Check, unknown>;
-  findings: SafeFinding[];
-  findingCount: number;
-  findingCounts?: { byCheck: Record<string, number | null>; bySeverity: Record<string, number> };
-  profile?: typeof PUBLIC_IMAGE_PROFILE;
-  identifierCounts?: PublicIdentifierCounts;
-  sourceSelection?: 'all';
-  contextSelection?: {
-    totalFindings: number;
-    selectedFindings: number;
-    omittedFindings: number;
-    strategy: string;
-    selectedFindingIds: string[];
-  };
-  checkedIsNotSafe: true;
-  omittedEvidence:
-    | 'All free text, URLs, credentials, env, package strings and raw output excluded'
-    | 'All free text, URLs, credentials, env and raw output excluded; package identities and versions are sanitized scanner facts'
-    | 'All free text, URLs, repository paths, credentials, env and raw output excluded; package names and versions are sanitized scanner facts'
-    | 'All free text, URLs, repository paths, credentials, env and raw output excluded; package identities, versions and scanner-provided advisory summaries are sanitized scanner facts';
-} & (
-  | { scope?: undefined; attempt: number }
-  | { scope: typeof GITHUB_SCAN_SCOPE; sourceSelection?: 'all'; omittedFiles?: number; attempt?: never }
-);
+export type { ReportContext };
 
 export function freeze<T>(value: T): T {
   if (value && typeof value === 'object') {
@@ -49,10 +18,8 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
-type ImageReportHeader = Pick<
-  ReportContext,
-  'scanId' | 'digest' | 'platform' | 'reportVersion' | 'state' | 'requestedChecks'
-> & { attempt: number };
+type ImageReportHeader = ReportBinding &
+  Pick<ReportContext, 'state' | 'requestedChecks'> & { attempt: number };
 
 // Only the checked header, safe findings and verified counts enter the projection.
 export function buildImageReport(

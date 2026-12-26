@@ -7,7 +7,7 @@ import {
   supportedFreeProfile,
   type LlmPolicy,
 } from './policy.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import type { Vector } from './quota-policy.js';
 import { responseFormat } from './response-format.js';
 import { checkedTranslationText, translationEnabled, type TranslationText } from './translation-contract.js';

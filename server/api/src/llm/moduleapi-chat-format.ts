@@ -1,5 +1,5 @@
 import { openAiResponseFormat, type OpenAiOperation } from './openai-response-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 
 // Use explicit Cyrillic/ASCII ranges and hex punctuation escapes. The schema
 // also runs outside JS: no Unicode property classes or nested-set punctuation.

@@ -6,7 +6,7 @@ import { checkedOpenAiPolicy } from './openai-policy.js';
 import { checkedModuleApiPolicy } from './moduleapi-policy.js';
 import { openAiNarrative } from './openai-response-contract.js';
 import type { SummaryValidationPolicy } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { exact, object, validateReply } from './response.js';
 import {
   SOURCE_ALL_FINDINGS_LIMIT,

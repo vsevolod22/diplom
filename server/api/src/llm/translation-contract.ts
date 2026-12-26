@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { normalizePlain, type AdvisoryAssessment, type AdvisoryV1 } from '../worker/vuln-advisory.js';
 import { cleanText } from './history-contract.js';
 import { disclosure, publicFreePolicy, type LlmPolicy } from './policy.js';
+import type { ReportBinding } from './report-contract.js';
 import { exact, invalidReply } from './response.js';
 import type { FailureReason } from './provider-diagnostic.js';
 import {
@@ -21,11 +22,7 @@ export const TRANSLATION = Object.freeze({
   replyTitleBytes: 2048,
   replyDescriptionBytes: 16384,
 });
-export type TranslationBinding = {
-  scanId: string;
-  digest: string;
-  platform: string;
-  reportVersion: string;
+export type TranslationBinding = ReportBinding & {
   findingId: string;
   assessmentIndex: number;
   sourceVersion: string;

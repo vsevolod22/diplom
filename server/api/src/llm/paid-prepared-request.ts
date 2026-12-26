@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { OpenAiOperation } from './openai-response-contract.js';
 import type { TokenReserve } from './paid-token-usage.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 
 export type PaidPreparedRequest = Readonly<{
   operation: OpenAiOperation;

@@ -5,12 +5,11 @@ import {
   contextLimit,
   hashValue,
   type HistoryHead,
-  type ReportBinding,
 } from './history-contract.js';
 import { chatRelevance, sameChatReport } from './chat-relevance.js';
 import type { LlmPolicy } from './policy.js';
 import { prepareHistory } from './prepared-request.js';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportBinding, ReportContext, SafeFinding } from './report-contract.js';
 import {
   SOURCE_ALL_FINDINGS_LIMIT,
   SOURCE_ALL_SELECTION_STRATEGY,

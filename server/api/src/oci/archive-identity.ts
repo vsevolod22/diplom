@@ -1,17 +1,16 @@
-import {
-  NGINX_ARCHIVE_CANDIDATES,
-  archiveProfileVersion,
-  type ArchiveReceipt,
-} from './bounded-image-archive.js';
+import type { ArchiveBinding } from './archive-receipt.js';
+import { NGINX_ARCHIVE_CANDIDATES, archiveProfileVersion } from './bounded-image-archive.js';
 import { ArchiveRejected } from './layer-tar-validator.js';
 import { isPublicReceipt } from './public-image-policy.js';
+
+export type { ArchiveBinding };
+
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const same = (value: unknown, expected: string[]) =>
   Array.isArray(value) &&
   value.length === expected.length &&
   [...value].every((item, index) => item === expected[index]);
-export type ArchiveBinding = { receipt: ArchiveReceipt; archivePath: string };
 export function validArchiveBinding(binding: ArchiveBinding): boolean {
   if (
     !object(binding) ||

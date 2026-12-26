@@ -13,9 +13,10 @@ import { ScansService } from '../scans/scans.service.js';
 import type { Identity } from '../security/identity.js';
 import type { AdvisoryV1 } from '../worker/vuln-advisory.js';
 import { githubSummaryReport } from './github-summary-context.js';
+import type { ReportContext } from './report-contract.js';
 import { collectReportEvidence } from './report-evidence.js';
 import { publicFindingCounts, type FindingSelection } from './report-findings.js';
-import { buildImageReport, freeze, type ReportContext } from './report-projection.js';
+import { buildImageReport, freeze } from './report-projection.js';
 import { invalidReport, validateReportBinding, validateReportStatus } from './report-validation.js';
 import { startReportVersion } from './report-version.js';
 import { requirePublicSummaryReport } from './summary-report-support.js';
@@ -26,8 +27,7 @@ import {
   type TranslationSnapshot,
 } from './translation-contract.js';
 
-export type { SafeFinding } from './report-findings.js';
-export type { ReportContext } from './report-projection.js';
+export type { ReportContext, SafeFinding } from './report-contract.js';
 
 export const PUBLIC_LLM_REPORTS = Symbol('PUBLIC_LLM_REPORTS');
 

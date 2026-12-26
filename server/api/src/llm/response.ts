@@ -1,5 +1,5 @@
 import { BadGatewayException } from '@nestjs/common';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportContext, SafeFinding } from './report-contract.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { advisoryGroundingWitness, russianHumanText, unsupportedStaticClaim } from './russian-text.js';
 import {

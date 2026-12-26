@@ -5,7 +5,7 @@ import {
 } from './github-summary-context.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
 import type { QuotaSnapshot } from './quota-ledger.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 
 export const GITHUB_LUNA_LIFETIME_LIMIT = 5_000_000;

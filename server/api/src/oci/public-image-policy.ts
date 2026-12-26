@@ -1,4 +1,4 @@
-import type { ArchiveReceipt } from './bounded-image-archive.js';
+import type { ArchiveReceipt } from './archive-receipt.js';
 
 export const PUBLIC_IMAGE_PROFILE = 'public-hub-amd64-v1';
 export const PUBLIC_IMAGE_RESOURCE_POLICY = 'public-hub-resources-v2';

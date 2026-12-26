@@ -1,4 +1,4 @@
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 
 // Guard specific regressions in new Docker prose. The scanner can observe image
 // metadata; neither process privileges nor the UI's score are in the chat data.

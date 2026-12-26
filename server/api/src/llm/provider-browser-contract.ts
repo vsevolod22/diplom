@@ -4,7 +4,7 @@ import { MODULEAPI_COST_BASIS } from './moduleapi-cost-basis.js';
 import { OPENAI_COST_BASIS } from './openai-cost-basis.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { exact } from './response.js';
-import type { ReportBinding } from './history-contract.js';
+import type { ReportBinding } from './report-contract.js';
 
 export const OPENAI_ESTIMATE_SOURCE = OPENAI_COST_BASIS;
 export const MODULEAPI_ESTIMATE_SOURCE = MODULEAPI_COST_BASIS;

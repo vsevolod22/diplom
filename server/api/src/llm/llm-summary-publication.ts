@@ -8,7 +8,7 @@ import { assertSummaryDeadline } from './llm-summary-deadline.js';
 import { configError } from './openrouter-provider.js';
 import { diagnose } from './provider-diagnostic.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { browserSummaryResponse } from './report-presentation.js';
 import { requireCurrentSummary, type SummaryIntent } from './summary-request.js';
 import type { SummaryPublication, SummaryResponse } from './summary-result-cache.js';

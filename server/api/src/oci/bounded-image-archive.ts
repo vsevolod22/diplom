@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { ArchiveCapacity } from './archive-capacity.js';
 import { startArchiveInspection, validateArchiveMetadata, type ArchiveMetadata } from './archive-metadata.js';
+import type { ArchiveReceipt } from './archive-receipt.js';
 import { assertArchiveOwner, createArchiveScratch, openArchiveOutput } from './archive-scratch.js';
 import { createArchiveTransfer } from './archive-transfer.js';
 import { gatewayGet } from './gateway-transport.js';
@@ -26,6 +27,7 @@ import {
 import { decodePublicLayer } from './public-layer-decoder.js';
 
 export { recoverArchiveScratch } from './archive-scratch.js';
+export type { ArchiveReceipt };
 export { inflateLayer };
 
 const publicCapacity = new ArchiveCapacity();
@@ -49,19 +51,6 @@ export const NGINX_ARCHIVE_CANDIDATES = Object.freeze([NGINX_ARCHIVE_TARGET, NGI
 export type ArchiveTarget = (typeof NGINX_ARCHIVE_CANDIDATES)[number];
 export const archiveProfileVersion = (target: ArchiveTarget) =>
   target.digest === NGINX_ARCHIVE_TARGET.digest ? 'nginx-alpine-amd64-v1' : 'nginx-alpine-amd64-v2-candidate';
-export type ArchiveReceipt = {
-  registry: string;
-  repository: string;
-  digest: `sha256:${string}`;
-  configDigest: `sha256:${string}`;
-  platform: string;
-  layerDigests: string[];
-  diffIds: string[];
-  archiveSha256: string;
-  profileVersion: string;
-  resourcePolicyVersion: string;
-  checksVersion: string;
-};
 
 function snapshotArchiveTarget(input: PublicImageTarget, profile: ArchiveResourceProfile) {
   if (

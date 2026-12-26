@@ -3,6 +3,8 @@ import { parseScanListCursor, ScanListIdentityError } from './scanTransport';
 import { commitUrl, scanId, timestamp } from './githubScanIdentity';
 import { report } from './githubScanReportContract';
 
+export { createIntent, receipt, type GitHubScanIntent } from './githubCreateContract';
+
 const state = z.enum(['queued', 'running', 'completed', 'partial', 'failed', 'cancelled']);
 const stage = z.enum(['download', 'inspection', 'analysis', 'saving']);
 const failureCode = z.enum([
@@ -45,16 +47,9 @@ const detail = summary
       (scan.report.commitUrl === scan.commitUrl && (scan.state === 'completed' || scan.state === 'partial'))
     );
   });
-export const createIntent = z.strictObject({
-  commitUrl,
-  authorized: z.literal(true),
-  idempotencyKey: scanId,
-});
-export const receipt = z.strictObject({ scanId });
 export const cancellation = z.strictObject({ state: z.literal('cancelled') });
 
 export type GitHubScan = z.infer<typeof detail>;
-export type GitHubScanIntent = z.infer<typeof createIntent>;
 
 export function parseGitHubScanPage(value: unknown, previous: ReturnType<typeof parseScanListCursor> | null) {
   const page = listPage.parse(value);

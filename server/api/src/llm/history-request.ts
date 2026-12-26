@@ -9,7 +9,7 @@ import {
   reportBinding,
 } from './history-contract.js';
 import { chatSourcesWithinBudget } from './chat-source-budget.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { exact } from './response.js';
 
 export class ChatConsentRequired extends ForbiddenException {

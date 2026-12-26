@@ -2,7 +2,7 @@ import type { SessionSnapshot } from '../auth/auth.store.js';
 import { HISTORY, hashValue, historyConflict, reportBinding, type HistoryHead } from './history-contract.js';
 import type { HistoryContext } from './history-context.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 
 export type AdmittedAttempt = { epoch: string; revision: number; requestHash: string; reservation: string };
 export type ChatEvidence = {

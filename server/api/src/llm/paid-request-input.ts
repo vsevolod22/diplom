@@ -3,7 +3,7 @@ import { chatSourcesWithinBudget } from './chat-source-budget.js';
 import type { HistoryContext } from './history-context.js';
 import { HISTORY, cleanQuestion, cleanText, isId } from './history-contract.js';
 import { safeHistoryFinding } from './history-sources.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { exact, object } from './response.js';
 
 type RejectInput = () => never;

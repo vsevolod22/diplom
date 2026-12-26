@@ -1,5 +1,5 @@
 import { NGINX_SUPPORTED_CANDIDATE } from './bounded-image-archive.js';
-import type { ArchiveReceipt } from './bounded-image-archive.js';
+import type { ArchiveReceipt } from './archive-receipt.js';
 
 export const NGINX_LOCAL_BINDING = Object.freeze({
   qualificationId: 'nginx-local-0dcc-v1',

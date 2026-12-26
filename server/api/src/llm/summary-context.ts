@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportContext, SafeFinding } from './report-contract.js';
 import type { LlmPolicy } from './policy.js';
 import { prepareSummary } from './prepared-request.js';
 

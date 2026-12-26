@@ -17,7 +17,7 @@ import {
 } from './history-contract.js';
 import { validChatReceipt, type ChatReceipt } from './provider-browser-contract.js';
 import type { SummaryValidationPolicy } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 import { LOCAL_HISTORY_HEADS } from './history-capacity.js';
 import { HistoryFile } from './history-file.js';

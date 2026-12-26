@@ -1,6 +1,6 @@
 import { openAiNarrative } from './openai-response-contract.js';
 import { MAX_CHAT_CITATIONS, REPORT_BINDING_KEYS } from './paid-request-input.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { exact, invalidChatReply, invalidReply, object, validateReply } from './response.js';
 
 const chatReplyKeys = [...REPORT_BINDING_KEYS, 'text', 'citations'];

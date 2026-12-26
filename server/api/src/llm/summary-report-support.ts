@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 
 // Call only after owner lookup and full report validation. This is capability of
 // the public summary endpoint, not public receipt authority: validated legacy

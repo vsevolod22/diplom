@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportBinding, ReportContext, SafeFinding } from './report-contract.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { exact, invalidChatReply, invalidGroundingReply, invalidLanguageReply, object } from './response.js';
 import { safeHistoryFinding } from './history-sources.js';
@@ -97,7 +97,7 @@ export function cleanQuestion(value: unknown): string {
 
   return value;
 }
-export type ReportBinding = Pick<ReportContext, 'scanId' | 'digest' | 'platform' | 'reportVersion'>;
+export type { ReportBinding };
 export function reportBinding(report: ReportContext): ReportBinding {
   return {
     scanId: report.scanId,

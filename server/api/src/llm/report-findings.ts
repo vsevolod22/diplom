@@ -9,7 +9,8 @@ import {
 import { ADVISORY_SOURCES, validateAdvisory } from '../worker/vuln-advisory.js';
 import { PUBLIC_VULN_SOURCES } from '../worker/vuln-findings.js';
 import { CEILINGS } from './policy.js';
-import { safeRemediationFields, type RemediationFields } from './remediation-identifiers.js';
+import { safeRemediationFields } from './remediation-identifiers.js';
+import type { SafeFinding } from './report-contract.js';
 import type { Coverage } from './report-coverage.js';
 import {
   contextLimit,
@@ -22,14 +23,9 @@ import {
 } from './report-validation.js';
 import { exact } from './response.js';
 
-const severities = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+export type { SafeFinding };
 
-export type SafeFinding = {
-  findingId: string;
-  check: Check;
-  severity: string;
-  [key: string]: unknown;
-} & Partial<RemediationFields>;
+const severities = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 function secretFinding(f: Record<string, unknown>): SafeFinding {
   if (

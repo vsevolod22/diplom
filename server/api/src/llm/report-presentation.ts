@@ -2,7 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { LlmPolicy } from './policy.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
 import type { QuotaSnapshot } from './quota-ledger.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { validateReply } from './response.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 

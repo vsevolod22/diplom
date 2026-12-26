@@ -5,17 +5,14 @@ import {
   publicVulnerabilityKind,
   type PackageEcosystem,
 } from '../worker/public-image-evidence.js';
-import type { SafeFinding } from './report-context.js';
+import type { RemediationFields, SafeFinding } from './report-contract.js';
 import { russianHumanTextFailure } from './russian-text.js';
 import { insufficientRussian, residualTokenClass, type LanguageRejection } from './language-rejection.js';
 import type { GroundingPredicate } from './provider-diagnostic.js';
 import { rightBoundary, tokenWitness, type GroundingWitness } from './grounding-witness.js';
 
-export type RemediationFields = {
-  packageName: string;
-  installedVersion: string;
-  fixedVersion: string | null;
-};
+export type { RemediationFields };
+
 // Reuse scanner identity grammars, then fail closed on credential/instruction-shaped
 // tokens. These are identifiers, never a channel for advisory prose or commands.
 const dataToken = (value: string) =>

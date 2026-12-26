@@ -20,7 +20,7 @@ import {
   type FailurePhase,
   type FailureReason,
 } from './provider-diagnostic.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { PUBLIC_OPENROUTER_KEY_FILE, readPublicProviderKey } from './public-key-file.js';
 import { object } from './response.js';
 

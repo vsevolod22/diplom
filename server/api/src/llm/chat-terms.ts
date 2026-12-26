@@ -12,7 +12,7 @@ import { estimateModuleApiCost } from './moduleapi-usage.js';
 import { estimateOpenAiCost } from './openai-usage.js';
 import { CHAT_SENT_DATA, PUBLIC_CHAT_SENT_DATA, CHAT_LOCAL_RETENTION } from './provider-browser-contract.js';
 import type { ProviderRuntimeSnapshot } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { profileCounts } from './report-presentation.js';
 import { object } from './response.js';
 

@@ -10,7 +10,7 @@ import {
   githubRuleId,
   type GitHubScan,
 } from '../github/github-report.js';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportContext, SafeFinding } from './report-contract.js';
 import { exact } from './response.js';
 import { SOURCE_ALL_FINDINGS_LIMIT, SOURCE_ALL_SELECTION_STRATEGY } from './summary-context.js';
 

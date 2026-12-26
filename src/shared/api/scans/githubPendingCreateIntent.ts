@@ -1,4 +1,4 @@
-import type { GitHubCreationLimit, GitHubScanIntent } from './githubScanTransport';
+import type { GitHubCreationLimit, GitHubScanIntent } from './githubCreateContract';
 
 type Session = Readonly<{ subject: string | null; generation: number }>;
 type PendingIntent = Readonly<Pick<GitHubScanIntent, 'commitUrl' | 'idempotencyKey'>>;

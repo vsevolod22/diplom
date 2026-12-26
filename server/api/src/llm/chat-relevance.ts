@@ -1,5 +1,5 @@
-import { reportBinding, type HistoryHead, type ReportBinding } from './history-contract.js';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import { reportBinding, type HistoryHead } from './history-contract.js';
+import type { ReportBinding, ReportContext, SafeFinding } from './report-contract.js';
 import { compareFindings } from './summary-context.js';
 
 const checkTerms = {

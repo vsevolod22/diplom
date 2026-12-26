@@ -6,7 +6,7 @@ import { historyScope } from './history-heads.js';
 import { HISTORY_SCHEMA_VERSION, historySchemaVersion } from './history-schema.js';
 import { GITHUB_FULL_SUMMARY_SELECTOR, isGitHubSummarySelector } from './github-summary-context.js';
 import type { SummaryValidationPolicy } from './provider-runtime-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import {
   SUMMARY_STORAGE,
   decodeSummaryRecord,

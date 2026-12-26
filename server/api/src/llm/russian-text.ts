@@ -1,6 +1,6 @@
 import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 import { isDebianDlaId } from '../worker/public-image-evidence.js';
-import type { ReportContext, SafeFinding } from './report-context.js';
+import type { ReportContext, SafeFinding } from './report-contract.js';
 import { tokenWitness, type GroundingWitness } from './grounding-witness.js';
 import {
   insufficientRussian,

@@ -4,7 +4,7 @@ import type { ChatDelivery } from './history-delivery.js';
 import type { HistoryStore } from './history-store.js';
 import { providerFailureFromException } from './openrouter-provider.js';
 import type { ChatReceipt } from './provider-browser-contract.js';
-import type { ReportContext } from './report-context.js';
+import type { ReportContext } from './report-contract.js';
 import { profileCounts, type availableUsage } from './report-presentation.js';
 
 type Duplicate = NonNullable<ReturnType<HistoryStore['duplicate']>>;
