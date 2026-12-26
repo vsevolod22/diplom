@@ -1,16 +1,10 @@
-import Database from 'better-sqlite3';
-import { createHash, createPublicKey, randomBytes } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, unlinkSync } from 'node:fs';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import type Database from 'better-sqlite3';
+import { randomBytes } from 'node:crypto';
 import {
   canonical,
   EXCLUSIONS,
-  exact,
-  HEX,
   ID,
-  integer,
   link,
-  one,
   report,
   str,
   target,
@@ -20,42 +14,28 @@ import {
   type Report,
   type Target,
 } from '../../../runtime/src/contract.js';
-import { validateCaptureHash } from './runtime-evidence.js';
 import type { Invalidation } from '../../../runtime/src/live-port.js';
+import { validateCaptureHash } from './runtime-evidence.js';
+import { decodeReport, type CaptureRows } from './runtime-store-captures.js';
+import {
+  allowsMode,
+  checkCaptureBinding,
+  checkEnrollment,
+  checkImportBinding,
+  fault,
+  type Authority,
+  type CaptureRow,
+  type Enrollment,
+  type RecordRow,
+} from './runtime-store-contract.js';
+import { closeRuntimeWriter, openRuntimeWriter, type WriterLock } from './runtime-store-database.js';
 
-const APPLICATION_ID = 0x52554e31;
+export { RuntimeFault, fault, type Authority, type Enrollment } from './runtime-store-contract.js';
+export { checkedPath, initializeRuntimeStore } from './runtime-store-database.js';
+
 const nowIso = (now: number) => new Date(now).toISOString();
 const freshId = () => randomBytes(16).toString('hex');
-export class RuntimeFault extends Error {
-  constructor(
-    readonly code: string,
-    readonly status = 400,
-  ) {
-    super(code);
-  }
-}
-export function fault(code: string, status = 400): never {
-  throw new RuntimeFault(code, status);
-}
-export type Enrollment = {
-  subject: string;
-  target: Target;
-  signerId: string;
-  publicKey: string;
-  fingerprint: string;
-  sourceVersion: 'operator-runtime-v1';
-};
-export type Authority = {
-  subject: string;
-  target: Target;
-  consentId: string;
-  nonce: string;
-  expiresAt: number;
-  epoch: number;
-  brokerSubject: string;
-};
 
-type RecordRow = { record: string };
 type ConsentRow = {
   target_id: string;
   mode: string;
@@ -66,246 +46,9 @@ type ConsentRow = {
   revoked: number;
   consumed: number;
 };
-type CaptureRow = {
-  id: string;
-  subject: string;
-  fingerprint: string;
-  consent_id: string;
-  epoch: number;
-  attempt: number;
-  state: string;
-  report: string;
-  created_at: number;
-};
 
 function decodeEnrollment(row: RecordRow): Enrollment {
   return JSON.parse(row.record) as Enrollment;
-}
-
-function decodeReport(row: CaptureRow): Report {
-  return report(JSON.parse(row.report));
-}
-
-function decodeLink(row: RecordRow): ImageLink {
-  return JSON.parse(row.record) as ImageLink;
-}
-
-// Operator input is checked before starting the enrollment transaction.
-function checkEnrollment(input: Enrollment): void {
-  exact(input, ['subject', 'target', 'signerId', 'publicKey', 'fingerprint', 'sourceVersion']);
-  str(input.subject, /^[A-Za-z0-9:_-]{1,128}$/);
-  target(input.target);
-  str(input.signerId, ID);
-  str(input.fingerprint, HEX);
-  one(input.sourceVersion, ['operator-runtime-v1']);
-  str(input.publicKey, /^[A-Za-z0-9+/]{40,128}={0,2}$/);
-  const der = Buffer.from(input.publicKey, 'base64');
-  const key = createPublicKey({ key: der, format: 'der', type: 'spki' });
-
-  if (
-    key.asymmetricKeyType !== 'ed25519' ||
-    createHash('sha256').update(der).digest('hex') !== input.fingerprint ||
-    der.toString('base64') !== input.publicKey
-  ) {
-    fault('INVALID_RUNTIME_INPUT');
-  }
-}
-
-function allowsMode(enrollment: Enrollment, mode: Mode): boolean {
-  return mode === 'imported-historical' ? enrollment.target.importAllowed : enrollment.target.liveAllowed;
-}
-
-function isRunningAttempt(row: CaptureRow, attempt: number): boolean {
-  return row.state === 'running' && row.attempt === attempt;
-}
-
-function checkCaptureBinding(evidence: Capture, authority: Authority, row: CaptureRow): void {
-  if (
-    evidence.binding.nonce !== authority.nonce ||
-    evidence.binding.consentId !== authority.consentId ||
-    evidence.binding.authorityEpoch !== authority.epoch ||
-    authority.epoch !== row.epoch ||
-    evidence.snapshot.containerId !== authority.target.containerId ||
-    evidence.snapshot.context.id !== authority.target.context ||
-    evidence.snapshot.context.version !== authority.target.contextVersion
-  ) {
-    fault('NOT_AUTHORIZED', 403);
-  }
-}
-
-function checkImportBinding(
-  enrollment: Enrollment,
-  authority: Authority,
-  provenance: Report['provenance'],
-  nonce?: string,
-): void {
-  if (
-    !provenance ||
-    enrollment.signerId !== provenance.signerId ||
-    enrollment.sourceVersion !== provenance.sourceVersion ||
-    nonce !== authority.nonce
-  ) {
-    fault('NOT_AUTHORIZED', 403);
-  }
-}
-
-function checkImageBinding(capture: Report, input: ImageLink): void {
-  if (
-    !capture.evidence ||
-    capture.state !== 'completed' ||
-    input.captureHash !== capture.evidence.hash ||
-    input.configDigest !== capture.evidence.imageConfigDigest
-  ) {
-    fault('IMAGE_IDENTITY_MISMATCH');
-  }
-}
-
-const SQLITE_FILE_SUFFIXES = ['', '-journal', '-wal', '-shm', '.writer'] as const;
-function databaseFamily(path: string) {
-  if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) {
-    fault('RUNTIME_UNAVAILABLE', 503);
-  }
-
-  // Missing leaves are allowed, missing/aliased parents are not. Never follow a dangling leaf
-  // or normalize an operator's alias into a different write target.
-  const parent = dirname(path);
-
-  if (realpathSync(parent) !== parent || !lstatSync(parent).isDirectory()) {
-    fault('RUNTIME_UNAVAILABLE', 503);
-  }
-
-  return SQLITE_FILE_SUFFIXES.map((suffix) => {
-    const member = path + suffix;
-    const stat = lstatSync(member, { throwIfNoEntry: false });
-
-    if (stat && (!stat.isFile() || stat.isSymbolicLink() || realpathSync(member) !== member)) {
-      fault('RUNTIME_UNAVAILABLE', 503);
-    }
-
-    return { path: member, stat };
-  });
-}
-
-type DatabaseFamily = ReturnType<typeof databaseFamily>;
-
-function checkPrivateFamily(path: string, own: DatabaseFamily, exists: boolean): void {
-  const root = lstatSync(dirname(path));
-
-  if (root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700) {
-    fault('RUNTIME_UNAVAILABLE', 503);
-  }
-
-  if (exists && !own[0].stat) {
-    fault('RUNTIME_UNAVAILABLE', 503);
-  }
-
-  for (const member of own) {
-    if (!member.stat) {
-      continue;
-    }
-
-    // Init requires the entire namespace to be empty. Reopen may recover SQLite-owned
-    // sidecars, but never adopt a lock or a shared/aliased/non-private sidecar.
-    if (
-      !exists ||
-      member.path === `${path}.writer` ||
-      member.stat.uid !== root.uid ||
-      (member.stat.mode & 0o777) !== 0o600 ||
-      member.stat.nlink !== 1
-    ) {
-      fault('RUNTIME_UNAVAILABLE', 503);
-    }
-  }
-}
-
-function checkDistinctFamilies(families: DatabaseFamily[]): void {
-  const names = new Set<string>();
-  const inodes = new Set<string>();
-  for (const family of families) {
-    for (const member of family) {
-      if (names.has(member.path)) {
-        fault('RUNTIME_UNAVAILABLE', 503);
-      }
-
-      names.add(member.path);
-
-      if (member.stat) {
-        const identity = `${member.stat.dev}:${member.stat.ino}`;
-
-        if (inodes.has(identity)) {
-          fault('RUNTIME_UNAVAILABLE', 503);
-        }
-
-        inodes.add(identity);
-      }
-    }
-  }
-}
-
-export function checkedPath(path: string, otherPaths: string[], exists: boolean): string {
-  try {
-    const own = databaseFamily(path);
-    checkPrivateFamily(path, own, exists);
-    checkDistinctFamilies([own, ...otherPaths.filter(Boolean).map(databaseFamily)]);
-
-    return path;
-  } catch {
-    // ENOENT is tolerated only for a leaf via lstat's explicit option above. Permission,
-    // missing parent, symlink-loop and other identity failures are not absence evidence.
-    return fault('RUNTIME_UNAVAILABLE', 503);
-  }
-}
-
-const authoritySchema = `CREATE TABLE runtime_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch INTEGER NOT NULL);
-INSERT INTO runtime_meta VALUES(1,1);
-CREATE TABLE runtime_subjects(subject TEXT PRIMARY KEY, broker_subject TEXT NOT NULL UNIQUE);
-CREATE TABLE runtime_enrollments(subject TEXT NOT NULL, target_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(subject,target_id));
-CREATE TABLE runtime_consents(id TEXT PRIMARY KEY, subject TEXT NOT NULL, target_id TEXT NOT NULL, mode TEXT NOT NULL, target_version INTEGER NOT NULL, epoch INTEGER NOT NULL, nonce TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, consumed INTEGER NOT NULL DEFAULT 0);`;
-
-const captureSchema = `CREATE TABLE runtime_captures(id TEXT PRIMARY KEY, subject TEXT NOT NULL, intent_key TEXT NOT NULL, fingerprint TEXT NOT NULL, consent_id TEXT NOT NULL, epoch INTEGER NOT NULL, attempt INTEGER NOT NULL, state TEXT NOT NULL, report TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(subject,intent_key));
-CREATE TABLE runtime_events(id INTEGER PRIMARY KEY AUTOINCREMENT, capture_id TEXT NOT NULL REFERENCES runtime_captures(id), state TEXT NOT NULL);
-CREATE TABLE runtime_links(capture_id TEXT NOT NULL REFERENCES runtime_captures(id), image_scan_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(capture_id,image_scan_id));`;
-
-const schema = `
-${authoritySchema}
-${captureSchema}
-CREATE TABLE runtime_rate(subject TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL);
-CREATE TRIGGER runtime_terminal_immutable BEFORE UPDATE ON runtime_captures WHEN OLD.state!='running' BEGIN SELECT RAISE(ABORT,'terminal immutable'); END;
-CREATE TRIGGER runtime_links_immutable BEFORE UPDATE ON runtime_links BEGIN SELECT RAISE(ABORT,'link immutable'); END;
-`;
-
-function configureRuntimeDatabase(db: Database.Database): void {
-  if (
-    db.pragma('application_id', { simple: true }) !== APPLICATION_ID ||
-    db.pragma('user_version', { simple: true }) !== 1
-  ) {
-    fault('RUNTIME_UNAVAILABLE', 503);
-  }
-
-  db.pragma('journal_mode=WAL');
-  db.pragma('foreign_keys=ON');
-  db.pragma('synchronous=FULL');
-}
-
-// Explicit operator init; the request-serving constructor never creates or migrates a DB.
-export function initializeRuntimeStore(path: string, otherPaths: string[] = []): void {
-  checkedPath(path, otherPaths, false);
-  const fd = openSync(
-    path,
-    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
-    0o600,
-  );
-  closeSync(fd);
-  const db = new Database(path);
-  try {
-    db.transaction(() => {
-      db.exec(schema);
-      db.pragma(`application_id=${APPLICATION_ID}`);
-      db.pragma('user_version=1');
-    })();
-  } finally {
-    db.close();
-  }
 }
 
 // Group SQL by operation, keeping preparation at the point of use.
@@ -361,129 +104,6 @@ function checkCaptureCapacity(db: Database.Database, subject: string): void {
   }
 }
 
-const captureSql = {
-  owned: 'SELECT * FROM runtime_captures WHERE id=? AND subject=?',
-  intent: 'SELECT * FROM runtime_captures WHERE subject=? AND intent_key=?',
-  running: "SELECT * FROM runtime_captures WHERE state='running'",
-  revoked: "SELECT * FROM runtime_captures WHERE subject=? AND consent_id=? AND state='running'",
-  history:
-    'SELECT id FROM runtime_captures WHERE subject=? AND (? IS NULL OR created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT 21',
-  insert: 'INSERT INTO runtime_captures VALUES(?,?,?,?,?,?,1,?,?,?)',
-  fail: "UPDATE runtime_captures SET state=?,report=?,attempt=attempt+1 WHERE id=? AND state='running'",
-  complete:
-    "UPDATE runtime_captures SET state='completed',report=? WHERE id=? AND state='running' AND attempt=?",
-  appendEvent: 'INSERT INTO runtime_events(capture_id,state) VALUES(?,?)',
-  events: 'SELECT id,state FROM runtime_events WHERE capture_id=? AND id>? ORDER BY id LIMIT 100',
-};
-
-const imageSql = {
-  links: 'SELECT record FROM runtime_links WHERE capture_id=? ORDER BY image_scan_id LIMIT 8',
-  get: 'SELECT record FROM runtime_links WHERE capture_id=? AND image_scan_id=?',
-  insert: 'INSERT INTO runtime_links VALUES(?,?,?)',
-};
-
-type HistoryParams = [
-  subject: string,
-  cursor: string | null,
-  before: number | null,
-  sameTime: number | null,
-  beforeId: string | null,
-];
-
-// Only the owner-scoped lookup may resolve a cursor or an individual capture.
-class CaptureRows {
-  constructor(private readonly db: Database.Database) {}
-
-  owned(subject: string, id: string): CaptureRow {
-    str(id, ID);
-    const row = this.db.prepare<[string, string], CaptureRow>(captureSql.owned).get(id, subject);
-
-    if (!row) {
-      fault('NOT_FOUND', 404);
-    }
-
-    return row;
-  }
-
-  replay(subject: string, key: string, fingerprint: string) {
-    str(key, ID);
-    str(fingerprint, HEX);
-    const prior = this.db.prepare<[string, string], CaptureRow>(captureSql.intent).get(subject, key);
-
-    if (!prior) {
-      return;
-    }
-
-    if (prior.fingerprint !== fingerprint) {
-      fault('RUNTIME_CONFLICT', 409);
-    }
-
-    return { captureId: prior.id, created: false as const, attempt: prior.attempt };
-  }
-
-  page(subject: string, cursor?: string) {
-    const anchor = cursor ? this.owned(subject, str(cursor, ID)) : undefined;
-
-    return this.db
-      .prepare<HistoryParams, { id: string }>(captureSql.history)
-      .all(subject, cursor ?? null, anchor?.created_at ?? null, anchor?.created_at ?? null, cursor ?? null);
-  }
-
-  links(id: string): ImageLink[] {
-    return this.db.prepare<[string], RecordRow>(imageSql.links).all(id).map(decodeLink);
-  }
-
-  recoverRunning(): void {
-    const rows = this.db.prepare<[], CaptureRow>(captureSql.running).all();
-    for (const row of rows) {
-      this.fail(row, 'INDETERMINATE');
-    }
-  }
-
-  failRevoked(subject: string, consentId: string): void {
-    const rows = this.db.prepare<[string, string], CaptureRow>(captureSql.revoked).all(subject, consentId);
-    for (const row of rows) {
-      this.fail(row, 'NOT_AUTHORIZED');
-    }
-  }
-
-  // Persist the transition and its event in the caller's IMMEDIATE transaction.
-  private event(id: string, state: Report['state']): void {
-    this.db.prepare(captureSql.appendEvent).run(id, state);
-  }
-
-  insert(value: Report, key: string, fingerprint: string, authority: Authority, clock: () => number): void {
-    this.db
-      .prepare(captureSql.insert)
-      .run(
-        value.captureId,
-        value.subject,
-        key,
-        fingerprint,
-        value.consentId,
-        authority.epoch,
-        'running',
-        canonical(value),
-        clock(),
-      );
-    this.event(value.captureId, 'running');
-  }
-
-  fail(row: CaptureRow, reason: Report['reason'], cancelled = false): void {
-    const value = decodeReport(row);
-    value.state = cancelled ? 'cancelled' : 'failed';
-    value.reason = reason;
-    this.db.prepare(captureSql.fail).run(value.state, canonical(value), row.id);
-    this.event(row.id, value.state);
-  }
-
-  complete(id: string, attempt: number, value: Report): void {
-    report(value);
-    this.db.prepare(captureSql.complete).run(canonical(value), id, attempt);
-    this.event(id, 'completed');
-  }
-}
-
 function runningReport(
   subject: string,
   consentId: string,
@@ -511,8 +131,8 @@ function runningReport(
 }
 
 export class RuntimeStore {
-  private readonly db!: Database.Database;
-  private readonly lock: { path: string; fd: number; inode: number };
+  private readonly db: Database.Database;
+  private readonly lock: WriterLock;
   readonly #captures: CaptureRows;
 
   constructor(
@@ -520,47 +140,14 @@ export class RuntimeStore {
     readonly clock: () => number = Date.now,
     otherPaths: string[] = [],
   ) {
-    checkedPath(path, otherPaths, true);
-    const lockPath = `${path}.writer`;
-    let fd: number;
-    try {
-      fd = openSync(
-        lockPath,
-        constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW,
-        0o600,
-      );
-    } catch {
-      throw new RuntimeFault('RUNTIME_UNAVAILABLE', 503);
-    }
-    this.lock = { path: lockPath, fd, inode: fstatSync(fd).ino };
-    try {
-      this.db = new Database(path, { fileMustExist: true, timeout: 1000 });
-
-      configureRuntimeDatabase(this.db);
-      this.#captures = new CaptureRows(this.db);
-      // A read could have occurred before crash. No automatic recapture after recovery.
-      this.atomic(() => this.#captures.recoverRunning());
-    } catch (e) {
-      this.db?.close();
-      this.releaseLock();
-      throw e;
-    }
-  }
-
-  private releaseLock(): void {
-    closeSync(this.lock.fd);
-    try {
-      if (lstatSync(this.lock.path).ino === this.lock.inode) {
-        unlinkSync(this.lock.path);
-      }
-    } catch {
-      /* operator reconciliation owns replaced lock */
-    }
+    const writer = openRuntimeWriter(path, otherPaths);
+    this.db = writer.db;
+    this.lock = writer.lock;
+    this.#captures = writer.captures;
   }
 
   close(): void {
-    this.db.close();
-    this.releaseLock();
+    closeRuntimeWriter(this.db, this.lock);
   }
 
   private atomic<T>(fn: () => T): T {
@@ -743,9 +330,9 @@ export class RuntimeStore {
 
   fail(subject: string, id: string, reason: Report['reason'], attempt: number): void {
     this.atomic(() => {
-      const row = this.#captures.owned(subject, id);
+      const row = this.#captures.runningAttempt(subject, id, attempt);
 
-      if (isRunningAttempt(row, attempt)) {
+      if (row) {
         this.#captures.fail(row, reason);
       }
     });
@@ -781,7 +368,7 @@ export class RuntimeStore {
   }
 
   active(subject: string, id: string, attempt: number): boolean {
-    return isRunningAttempt(this.#captures.owned(subject, id), attempt);
+    return this.#captures.runningAttempt(subject, id, attempt) !== undefined;
   }
 
   private authorizeCommit(
@@ -819,9 +406,9 @@ export class RuntimeStore {
     validateCaptureHash(evidence);
 
     return this.atomic(() => {
-      const row = this.#captures.owned(subject, id);
+      const row = this.#captures.runningAttempt(subject, id, attempt);
 
-      if (!isRunningAttempt(row, attempt)) {
+      if (!row) {
         return false;
       }
 
@@ -875,10 +462,7 @@ export class RuntimeStore {
   }
 
   events(subject: string, id: string, after: number): { id: number; state: string }[] {
-    this.#captures.owned(subject, id);
-    integer(after);
-
-    return this.db.prepare<[string, number], { id: number; state: string }>(captureSql.events).all(id, after);
+    return this.#captures.events(subject, id, after);
   }
 
   associate(subject: string, id: string, input: ImageLink): ImageLink {
@@ -886,20 +470,8 @@ export class RuntimeStore {
 
     return this.atomic(() => {
       const capture = this.read(subject, id);
-      checkImageBinding(capture, input);
-      const prior = this.db.prepare<[string, string], RecordRow>(imageSql.get).get(id, input.imageScanId);
 
-      if (prior) {
-        return decodeLink(prior);
-      }
-
-      if (capture.links.length >= 8) {
-        fault('RUNTIME_CAPACITY', 429);
-      }
-
-      this.db.prepare(imageSql.insert).run(id, input.imageScanId, canonical(input));
-
-      return input;
+      return this.#captures.associate(id, capture, input);
     });
   }
 }

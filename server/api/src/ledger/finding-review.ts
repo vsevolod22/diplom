@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
 import { publicVulnerabilityKind } from '../worker/public-image-evidence.js';
 import type { VulnFinding } from '../worker/vuln-findings.js';
-import type { VulnDataset } from './ledger.js';
+import type { VulnDataset } from './ledger-image-reports.js';
 
 const MAX_REVISIONS = 20;
 const MAX_REASON_BYTES = 1024;

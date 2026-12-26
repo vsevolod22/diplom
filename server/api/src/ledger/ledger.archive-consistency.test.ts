@@ -358,6 +358,24 @@ for (const profile of ['legacy', 'public'] as const) {
     assert.equal(saved.checkedAt, f.now);
   });
 
+  test(`${profile} legacy expiry rolls back a final write but records failed coverage at a checkpoint`, (t) => {
+    const f = setup(t, profile);
+    const { vuln } = f.value;
+    assert.ok(vuln?.outcome === 'checked');
+    vuln.db = { ...vuln.db, nextUpdate: new Date(f.now + 1).toISOString() };
+    f.advance(1);
+
+    rejectsWithoutWrites(f, f.value, /Vulnerability DB unavailable/);
+    checkpointAll(f);
+    f.reopen();
+    assert.equal(f.ledger.cancel(f.id, 'alice'), 'cancelled');
+    const saved = f.ledger.archiveResult(f.id, 'alice');
+    assert.deepEqual(saved?.vuln, { outcome: 'failed', reason: 'DB_UNAVAILABLE' });
+    assert.deepEqual(saved?.secret, f.value.secret);
+    assert.deepEqual(saved?.sbom, f.value.sbom);
+    assert.equal(f.value.vuln?.outcome, 'checked');
+  });
+
   test(`${profile} preserved legacy-policy CVE checkpoint downgrades at NextUpdate with siblings intact`, (t) => {
     const f = setup(t, profile);
 

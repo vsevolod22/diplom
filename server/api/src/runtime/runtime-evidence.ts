@@ -9,7 +9,7 @@ import {
   type Capture,
   type ImportPayload,
 } from '../../../runtime/src/contract.js';
-import { fault, type Authority, type Enrollment } from './runtime-store.js';
+import { fault, type Authority, type Enrollment } from './runtime-store-contract.js';
 
 export const digest = (value: unknown, domain: string) =>
   createHash('sha256')

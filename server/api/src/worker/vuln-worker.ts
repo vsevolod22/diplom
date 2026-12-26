@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { lstat, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { TextDecoder } from 'node:util';
-import type { Job } from '../ledger/ledger.js';
+import type { Job } from '../ledger/ledger-scans.js';
 import {
   preflightVulnDbBundle,
   type BundlePreflightOptions,

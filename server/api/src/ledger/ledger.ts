@@ -8,7 +8,6 @@ import {
   appendFindingReview,
   FindingReviewError,
   findingReviewBasis,
-  initFindingReviews,
   isReviewableFinding,
   readFindingReview,
   reviewTarget,
@@ -18,7 +17,7 @@ import {
   type ReviewTarget,
 } from './finding-review.js';
 import { MAX_FINDINGS, type SecretFinding } from '../worker/secret-findings.js';
-import type { ImageSbom, SbomComponent } from '../worker/cyclonedx-components.js';
+import type { ImageSbom } from '../worker/cyclonedx-components.js';
 import { MAX_VULN_FINDINGS, PUBLIC_VULN_SOURCES, type VulnFinding } from '../worker/vuln-findings.js';
 import {
   PUBLIC_ECOSYSTEMS,
@@ -29,7 +28,7 @@ import {
   type PackageEcosystem,
 } from '../worker/public-image-evidence.js';
 import { isPublicReceipt, validPublicTarget } from '../oci/public-image-policy.js';
-import { omittedAdvisory, plainObject, validateAdvisoryBudget } from '../worker/vuln-advisory.js';
+import { jsonBytes, plainObject, validateAdvisoryBudget } from '../worker/vuln-advisory.js';
 import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
 import { assertArchiveDbFreshness, validateArchiveReport } from '../worker/archive-result-contract.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
@@ -50,7 +49,6 @@ import type { ImageConfigResult } from '../image-config/contract.js';
 import { validateConfigReport } from '../image-config/report-contract.js';
 import { admittedConfigTarget, CONFIG_LOAD_MS } from '../oci/pinned-image-config.js';
 import {
-  exactLocalTarget,
   localChecksAllowed,
   localReceiptMatches,
   validLocalBinding,
@@ -58,7 +56,6 @@ import {
 } from '../oci/nginx-local-policy.js';
 import { parseGitHubCommitUrl, type GitHubCommitReference } from '../github/github-commit-reference.js';
 import {
-  GITHUB_REPORT_BYTES,
   GITHUB_SCAN_SCOPE,
   GITHUB_SCAN_STAGES,
   parseGitHubScanOutcome,
@@ -67,34 +64,59 @@ import {
   type GitHubScanStage,
   type GitHubScanSummary,
 } from '../github/github-report.js';
+import {
+  canonicalChecks,
+  validateImageTarget,
+  type CheckName,
+  type FailureCode,
+  type Job,
+  type LegacyCheck,
+  type PinnedTarget,
+  type ScanIdentity,
+  type ScanRow,
+  type ScanTargetRow,
+} from './ledger-scans.js';
+import {
+  GITHUB_CHECKS,
+  GITHUB_PLATFORM,
+  GITHUB_REGISTRY,
+  decodeGitHubScanOutcome,
+  githubScanSummary,
+  githubTerminalState,
+  storedGitHubCommitUrl,
+  storedGitHubScan,
+  type GitHubScanRow,
+} from './ledger-github.js';
+import { configureLedgerConnection, initializeLedgerSchema } from './ledger-migrations.js';
+import {
+  fitArchiveAdvisories,
+  MAX_ARCHIVE_REPORT_BYTES,
+  sameArchiveVulnerabilities,
+} from './ledger-archive.js';
+import {
+  ImageReportReader,
+  nextResultCursor,
+  type SbomPage,
+  type SecretCoverage,
+  type StoredVulnFinding,
+  type VulnDataset,
+  type VulnPage,
+} from './ledger-image-reports.js';
+import {
+  insertSbomComponents,
+  insertSbomResult,
+  insertSecretFindings,
+  insertVulnFindings,
+} from './ledger-image-writes.js';
+import {
+  hasRequestedTagsTable,
+  imageScanSummary,
+  ScanHistoryReader,
+  type ScanHistoryPage,
+} from './ledger-history.js';
 
-export type PinnedTarget = {
-  subject: string;
-  idempotencyKey: string;
-  registry: string;
-  repository: string;
-  digest: `sha256:${string}`;
-  platform: string;
-  fingerprint?: string;
-  checks?: string;
-  scope?: string;
-  executionProfile?: LocalExecutionBinding;
-  cvePolicy?: CveDbPolicy;
-  imageTag?: string;
-};
-export type Job = {
-  scanId: string;
-  registry: string;
-  repository: string;
-  digest: string;
-  platform: string;
-  checks: string;
-  scope: string;
-  attempts: number;
-  leaseToken?: string;
-  executionProfile?: LocalExecutionBinding;
-  cvePolicy?: CveDbPolicy;
-};
+export type { Job, PinnedTarget, VulnDataset };
+
 export class IdempotencyConflict extends Error {}
 export class AdmissionLimited extends Error {
   constructor(
@@ -109,10 +131,11 @@ const GLOBAL_ACTIVE_LIMIT = 30;
 const SUBJECT_MINUTE_LIMIT = 6;
 const GITHUB_SUBJECT_ACTIVE_LIMIT = 2;
 const GITHUB_GLOBAL_ACTIVE_LIMIT = 20;
-const GITHUB_REGISTRY = 'github.com';
-const GITHUB_PLATFORM = 'source';
-const GITHUB_CHECKS = '[]';
 const MAX_SBOM_COMPONENTS = 1000;
+const MAX_CHECKPOINT_IDENTITY_BYTES = 4096;
+const MAX_CHECKPOINT_BODY_BYTES = 2_000_000;
+const MAX_CONFIG_CHECKPOINT_BYTES = 16_384;
+const IMAGE_IDENTITY_KEYS = ['registry', 'repository', 'digest', 'platform'] as const;
 const vulnSources = new Set([
   'unknown',
   'alpine',
@@ -146,9 +169,6 @@ const sbomObject = (value: unknown, keys: string[]): value is Record<string, unk
   Object.keys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
 
-type FailureCode = 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_UNAVAILABLE';
-type LegacyCheck = 'secret' | 'sbom' | 'vuln';
-type CheckName = LegacyCheck | 'config';
 type ProgressOutcome = 'checked' | 'failed' | 'unsupported' | 'skipped' | 'not_authorized';
 export type ScanProgress = {
   basis: 'durable-outcomes-v1';
@@ -179,31 +199,6 @@ type CheckedPayload =
 export type CombinedOutcome =
   | CheckedPayload
   | { check: LegacyCheck; outcome: 'failed'; errorCode: FailureCode };
-const canonicalChecks = (value: string): CheckName[] | null => {
-  try {
-    const parsed: unknown = JSON.parse(value);
-
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length < 1 ||
-      parsed.length > 4 ||
-      parsed.some((check) => !['secret', 'sbom', 'vuln', 'config'].includes(check)) ||
-      JSON.stringify(parsed) !== value ||
-      parsed.some(
-        (check, index) =>
-          index > 0 &&
-          ['secret', 'sbom', 'vuln', 'config'].indexOf(parsed[index - 1]) >=
-            ['secret', 'sbom', 'vuln', 'config'].indexOf(check),
-      )
-    ) {
-      return null;
-    }
-
-    return parsed as CheckName[];
-  } catch {
-    return null;
-  }
-};
 
 // Keep result validation in the ledger source tracked by task2-qualification-run.ts.
 function validateSecretResult(item: Extract<CombinedOutcome, { check: 'secret' }>): void {
@@ -231,7 +226,7 @@ function validateSecretResult(item: Extract<CombinedOutcome, { check: 'secret' }
   }
 }
 
-function validateSbomResult(
+function validateSbomHeader(
   sbom: ImageSbom,
   archiveImage?: string,
   publicReceipt?: ArchiveScanReport['receipt'],
@@ -253,9 +248,14 @@ function validateSbomResult(
   ) {
     throw new TypeError('Invalid SBOM');
   }
+}
 
+function validateSbomComponents(
+  components: ImageSbom['components'],
+  publicReceipt?: ArchiveScanReport['receipt'],
+): void {
   const seen = new Set<string>();
-  for (const component of sbom.components) {
+  for (const component of components) {
     if (
       !sbomObject(component, ['ecosystem', 'name', 'version']) ||
       (publicReceipt
@@ -436,7 +436,9 @@ function validateCombined(
     if (item.check === 'secret') {
       validateSecretResult(item);
     } else if (item.check === 'sbom') {
-      validateSbomResult(item.sbom, archiveImage, publicReceipt);
+      const { sbom } = item;
+      validateSbomHeader(sbom, archiveImage, publicReceipt);
+      validateSbomComponents(sbom.components, publicReceipt);
     } else {
       validateVulnerabilityResult(item, policy, sources, archiveImage, publicReceipt);
     }
@@ -446,8 +448,8 @@ function validateCombined(
 function validateStoredArchive(
   report: ArchiveScanReport,
   policy: CveDbPolicy = LEGACY_DB_POLICY,
-): { requested: string[]; checked: CombinedOutcome[] } {
-  const requested = ['secret', 'sbom', 'vuln'].filter((check) => Object.hasOwn(report, check));
+): { requested: LegacyCheck[]; checked: CombinedOutcome[] } {
+  const requested = (['secret', 'sbom', 'vuln'] as const).filter((check) => Object.hasOwn(report, check));
   validateArchiveReport(report, requested, policy);
   assertArchiveDbFreshness(report, report.checkedAt, policy);
   const image = `${report.receipt.registry}/${report.receipt.repository}@${report.receipt.digest}`;
@@ -518,61 +520,8 @@ function validateStoredArchive(
   return { requested, checked };
 }
 
-export type VulnDataset =
-  | {
-      image: string;
-      platform: 'linux/amd64';
-      findingCount: number;
-      coverage: 'image';
-      outcome: 'checked';
-      scannerVersion: string;
-      checkedAt: string;
-      findings: VulnFinding[];
-      dbEvidence?: CveDbEvidence;
-    }
-  | { coverage: 'image'; outcome: 'failed'; errorCode: FailureCode; findings: [] };
-
-type ScanIdentity = Pick<Job, 'registry' | 'repository' | 'digest' | 'platform'>;
-type ScanTargetRow = ScanIdentity & Pick<Job, 'checks' | 'scope'>;
-type ScanRow = ScanIdentity & { id: string; fingerprint: string | null; scope: string; checks: string };
 type EnqueueResult = { scanId: string; created: boolean };
-type ScanSummaryRow = ScanIdentity &
-  Pick<GitHubScanSummary, 'scanId' | 'state'> & {
-    checks: string;
-    createdAt: string | null;
-    imageTag?: string | null;
-  };
-const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
-
-function validateImageTarget(target: PinnedTarget): void {
-  const missingIdentity = !target.subject || !target.idempotencyKey || !target.registry || !target.repository;
-
-  if (missingIdentity || target.scope === GITHUB_SCAN_SCOPE) {
-    throw new TypeError('Invalid pinned target');
-  }
-
-  const validDigest = /^sha256:[a-f0-9]{64}$/.test(target.digest);
-  const validPlatform = /^linux\/[a-z0-9]+(?:\/[a-z0-9]+)?$/.test(target.platform);
-  const validFingerprint = target.fingerprint === undefined || /^[a-f0-9]{64}$/.test(target.fingerprint);
-  const validTag = target.imageTag === undefined || IMAGE_TAG.test(target.imageTag);
-  const validTarget = validDigest && validPlatform && validFingerprint && validTag;
-
-  if (!validTarget) {
-    throw new TypeError('Invalid pinned target');
-  }
-
-  if (target.executionProfile === undefined) {
-    return;
-  }
-
-  const validBinding = validLocalBinding(target.executionProfile) && exactLocalTarget(target);
-  const allowedChecks = localChecksAllowed(canonicalChecks(target.checks ?? '') ?? []);
-  const canExecuteLocally = validBinding && allowedChecks && target.scope === 'image';
-
-  if (!canExecuteLocally) {
-    throw new TypeError('Invalid execution binding');
-  }
-}
+type CancelResult = 'cancelled' | 'already_cancelled' | 'conflict' | 'not_found';
 
 function matchesImageRequest(existing: ScanRow, target: PinnedTarget): boolean {
   if (existing.scope === GITHUB_SCAN_SCOPE) {
@@ -590,25 +539,6 @@ function matchesImageRequest(existing: ScanRow, target: PinnedTarget): boolean {
   return sameRepository && sameBuild;
 }
 
-function storedImageTag(value: unknown): string | undefined {
-  return typeof value === 'string' && IMAGE_TAG.test(value) ? value : undefined;
-}
-
-function imageScanSummary(row: ScanSummaryRow) {
-  const imageTag = storedImageTag(row.imageTag);
-
-  return {
-    scanId: row.scanId,
-    state: row.state,
-    digest: row.digest,
-    platform: row.platform,
-    targetLabel: `${row.registry}/${row.repository}@${row.digest}`,
-    ...(imageTag === undefined ? {} : { imageTag }),
-    ...(row.createdAt === null ? {} : { createdAt: row.createdAt }),
-  };
-}
-
-type CancelResult = 'cancelled' | 'already_cancelled' | 'conflict' | 'not_found';
 type CheckpointRow = {
   check: CheckName;
   kind: 'combined' | 'archive' | 'config';
@@ -617,16 +547,68 @@ type CheckpointRow = {
   hash: string;
   committedAt: number;
 };
-type ClaimRow = {
-  scanId: string;
-  registry: string;
-  repository: string;
-  digest: string;
-  platform: string;
-  checks: string;
-  scope: string;
-  attempts: number;
-};
+
+function checkpointHash(
+  identity: string,
+  check: CheckName,
+  kind: CheckpointRow['kind'],
+  committedAt: number,
+  body: string,
+) {
+  return createHash('sha256')
+    .update(JSON.stringify([identity, check, kind, committedAt, body]))
+    .digest('hex');
+}
+
+function finalizeVulnResult(item: Extract<CheckedPayload, { check: 'vuln' }>, now: number): CombinedOutcome {
+  try {
+    return { ...item, dbEvidence: finalizeDbEvidence(item.dbEvidence!, now) };
+  } catch (error) {
+    if (!(error instanceof DbUsabilityError)) {
+      throw error;
+    }
+
+    return { check: 'vuln', outcome: 'failed', errorCode: 'SCAN_UNAVAILABLE' };
+  }
+}
+
+function finalizeArchiveReport(
+  report: ArchiveScanReport,
+  policy: CveDbPolicy,
+  now: number,
+  stage: 'checkpoint' | 'final',
+): ArchiveScanReport {
+  if (stage === 'checkpoint' && report.checkedAt > now) {
+    throw new TypeError('Future archive checkpoint');
+  }
+
+  // A checkpoint can record expiry for either policy. A legacy final write
+  // must still roll back on expiry; only a new policy receipt can downgrade it.
+  let allowExpiry = stage === 'checkpoint';
+  try {
+    if (policy === CURRENT_DB_POLICY && report.vuln && report.vuln.outcome !== 'failed' && report.vuln.db) {
+      allowExpiry = true;
+      const evidence = finalizeDbEvidence(
+        { db: report.vuln.db, checkedAt: report.checkedAt, dbPolicy: report.vuln.dbPolicy! },
+        now,
+      );
+
+      return { ...report, vuln: { ...report.vuln, dbPolicy: evidence.dbPolicy } };
+    }
+
+    assertArchiveDbFreshness(report, now, policy);
+
+    return report;
+  } catch (error) {
+    if (!allowExpiry || !(error instanceof DbUsabilityError)) {
+      throw error;
+    }
+
+    return { ...report, vuln: { outcome: 'failed', reason: 'DB_UNAVAILABLE' } };
+  }
+}
+
+type ClaimRow = ScanTargetRow & Pick<Job, 'scanId' | 'attempts'>;
 
 export function parallelArchiveCandidate(row: ClaimRow): boolean {
   const checks = canonicalChecks(row.checks);
@@ -639,411 +621,6 @@ export function parallelArchiveCandidate(row: ClaimRow): boolean {
     !!checks &&
     (row.repository !== 'library/alpine' || checks.includes('vuln'))
   );
-}
-
-function storedGitHubCommitUrl(target: ScanIdentity & { checks: string }): string {
-  const url = `https://${target.registry}/${target.repository}/commit/${target.digest}`;
-
-  if (
-    target.registry !== GITHUB_REGISTRY ||
-    target.platform !== GITHUB_PLATFORM ||
-    target.checks !== GITHUB_CHECKS ||
-    parseGitHubCommitUrl(url)?.url !== url
-  ) {
-    throw new TypeError('Invalid stored GitHub scan target');
-  }
-
-  return url;
-}
-
-function githubScanSummary(row: ScanSummaryRow): GitHubScanSummary {
-  if (row.createdAt === null) {
-    throw new TypeError('Invalid GitHub scan creation date');
-  }
-
-  return {
-    scanId: row.scanId,
-    commitUrl: storedGitHubCommitUrl(row),
-    state: row.state,
-    createdAt: row.createdAt,
-  };
-}
-
-function decodeGitHubScanOutcome(body: string, commitUrl: string): GitHubScanOutcome {
-  if (Buffer.byteLength(body) > GITHUB_REPORT_BYTES) {
-    throw new TypeError('Invalid GitHub scan result size');
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    throw new TypeError('Invalid GitHub scan result');
-  }
-
-  return parseGitHubScanOutcome(value, commitUrl);
-}
-
-function githubTerminalState(outcome: GitHubScanOutcome): 'completed' | 'partial' | 'failed' {
-  if ('failureCode' in outcome) {
-    return 'failed';
-  }
-
-  const { omittedFiles, dependencies, vulnerabilities, secrets, configuration } = outcome.report;
-
-  return omittedFiles === 0 &&
-    [dependencies, vulnerabilities, secrets, configuration].every((check) => check.outcome === 'checked')
-    ? 'completed'
-    : 'partial';
-}
-
-type GitHubScanRow = ScanSummaryRow & {
-  report: string | null;
-  reportAttempt: number | null;
-  attempts: number | null;
-  deliveredAt: string | null;
-  latestEvent: string | null;
-  latestEventAt: string | null;
-};
-
-function storedGitHubScan(row: GitHubScanRow): GitHubScan {
-  const summary = githubScanSummary(row);
-
-  if (row.state === 'queued' || row.state === 'running' || row.state === 'cancelled') {
-    if (row.report !== null) {
-      throw new TypeError('Unexpected stored GitHub scan result');
-    }
-
-    // A claim's plain 'running' event resets the previous attempt's stage.
-    const stage =
-      row.state === 'running'
-        ? GITHUB_SCAN_STAGES.find((stage) => row.latestEvent === `github:${stage}`)
-        : undefined;
-
-    return stage === undefined
-      ? summary
-      : {
-          ...summary,
-          stage,
-          ...(row.latestEventAt === null ? {} : { stageUpdatedAt: row.latestEventAt }),
-        };
-  }
-
-  if (row.report === null || row.reportAttempt !== row.attempts || row.deliveredAt === null) {
-    throw new TypeError('Invalid stored GitHub scan attempt');
-  }
-
-  const outcome = decodeGitHubScanOutcome(row.report, summary.commitUrl);
-
-  if (githubTerminalState(outcome) !== row.state) {
-    throw new TypeError('Invalid stored GitHub scan state');
-  }
-
-  return { ...summary, ...outcome };
-}
-
-function ledgerVersion(db: Database.Database): number {
-  return Number(db.pragma('user_version', { simple: true }));
-}
-
-function configureLedgerConnection(db: Database.Database): void {
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('busy_timeout = 5000');
-
-  // SQLite requires the FK toggle for the v9 rebuild to precede BEGIN IMMEDIATE.
-  if (ledgerVersion(db) < 9) {
-    db.pragma('foreign_keys = OFF');
-  }
-}
-
-function migrateScanTables(db: Database.Database, version: number): void {
-  if (version === 0) {
-    const existing = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('scans','outbox')")
-      .all();
-
-    if (existing.length) {
-      throw new Error('Unversioned ledger with existing tables');
-    }
-
-    db.exec(`
-            CREATE TABLE scans (
-              id TEXT PRIMARY KEY, subject TEXT NOT NULL, idempotency_key TEXT NOT NULL,
-              registry TEXT NOT NULL, repository TEXT NOT NULL, digest TEXT NOT NULL, platform TEXT NOT NULL,
-              state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled')),
-              created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              UNIQUE (subject, idempotency_key)
-            );
-            CREATE TABLE outbox (scan_id TEXT PRIMARY KEY REFERENCES scans(id), delivered_at TEXT);
-          `);
-  }
-
-  if (version < 2) {
-    db.exec(`
-            ALTER TABLE scans ADD COLUMN fingerprint TEXT;
-            ALTER TABLE scans ADD COLUMN checks TEXT NOT NULL DEFAULT '[]';
-            ALTER TABLE scans ADD COLUMN scope TEXT NOT NULL DEFAULT 'image';
-            ALTER TABLE scans ADD COLUMN terminal_at TEXT;
-            ALTER TABLE outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE outbox ADD COLUMN lease_until INTEGER;
-            ALTER TABLE outbox ADD COLUMN next_run_at INTEGER NOT NULL DEFAULT 0;
-            PRAGMA user_version = 2;
-          `);
-  }
-
-  if (version < 3) {
-    db.exec(`CREATE TABLE scan_results (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id),
-            check_name TEXT NOT NULL CHECK (check_name = 'secret'),
-            finding_count INTEGER NOT NULL CHECK (finding_count >= 0),
-            coverage TEXT NOT NULL CHECK (coverage = 'image'),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-          ); PRAGMA user_version = 3;`);
-  }
-
-  if (version < 4) {
-    db.exec(`CREATE TABLE admission_windows (
-            subject TEXT NOT NULL, minute INTEGER NOT NULL, count INTEGER NOT NULL,
-            PRIMARY KEY(subject, minute)
-          ); PRAGMA user_version = 4;`);
-  }
-
-  if (version < 5) {
-    db.exec(`ALTER TABLE scan_results ADD COLUMN scanner_version TEXT;
-            ALTER TABLE scan_results ADD COLUMN outcome TEXT NOT NULL DEFAULT 'unsupported';
-            ALTER TABLE scan_results ADD COLUMN error_code TEXT;
-            CREATE TABLE scan_findings (
-              scan_id TEXT NOT NULL REFERENCES scans(id), finding_id TEXT NOT NULL,
-              rule_id TEXT NOT NULL, line INTEGER, evidence_ref TEXT NOT NULL,
-              PRIMARY KEY(scan_id, finding_id)
-            );
-            CREATE TABLE scan_events (
-              seq INTEGER PRIMARY KEY AUTOINCREMENT, scan_id TEXT NOT NULL REFERENCES scans(id),
-              state TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE INDEX scan_events_by_scan ON scan_events(scan_id,seq);
-            INSERT INTO scan_events(scan_id,state) SELECT id,state FROM scans;
-            PRAGMA user_version = 5;`);
-  }
-
-  if (version < 6) {
-    db.exec(`CREATE TABLE scan_audit (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            subject TEXT NOT NULL, target TEXT NOT NULL, scope TEXT NOT NULL,
-            decision TEXT NOT NULL, reason TEXT NOT NULL, scan_id TEXT
-          ); PRAGMA user_version = 6;`);
-  }
-}
-
-function migratePackageTables(db: Database.Database, version: number): void {
-  if (version < 7) {
-    db.exec(`CREATE TABLE scan_sbom_results (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id), image TEXT,
-            platform TEXT CHECK (platform = 'linux/amd64'),
-            os_name TEXT CHECK (os_name = 'alpine'), os_version TEXT,
-            component_count INTEGER CHECK (component_count BETWEEN 1 AND 1000),
-            coverage TEXT NOT NULL CHECK (coverage = 'image'),
-            outcome TEXT NOT NULL CHECK (outcome IN ('checked','failed')),
-            scanner_version TEXT, error_code TEXT CHECK (error_code IN ('SCAN_FAILED','SCAN_TIMEOUT','SCAN_UNAVAILABLE')),
-            checked_at TEXT,
-            CHECK ((outcome = 'checked' AND image IS NOT NULL AND platform IS NOT NULL
-              AND os_name IS NOT NULL AND os_version IS NOT NULL AND component_count IS NOT NULL
-              AND scanner_version IS NOT NULL AND checked_at IS NOT NULL AND error_code IS NULL)
-              OR (outcome = 'failed' AND image IS NULL AND platform IS NULL AND os_name IS NULL
-              AND os_version IS NULL AND component_count IS NULL AND scanner_version IS NULL
-              AND checked_at IS NULL AND error_code IS NOT NULL))
-          );
-          CREATE TABLE scan_sbom_components (
-            scan_id TEXT NOT NULL REFERENCES scans(id), ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 0 AND 999),
-            ecosystem TEXT NOT NULL CHECK (ecosystem IN ('apk','npm')),
-            name TEXT NOT NULL, version TEXT NOT NULL,
-            PRIMARY KEY(scan_id,ordinal), UNIQUE(scan_id,ecosystem,name,version)
-          );
-          PRAGMA user_version = 7;`);
-  }
-
-  if (version < 8) {
-    db.exec(`CREATE TABLE scan_vuln_results (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id), image TEXT, platform TEXT CHECK (platform = 'linux/amd64'),
-            finding_count INTEGER CHECK (finding_count BETWEEN 0 AND 1000),
-            coverage TEXT NOT NULL CHECK (coverage = 'image'),
-            outcome TEXT NOT NULL CHECK (outcome IN ('checked','failed')),
-            scanner_version TEXT, error_code TEXT CHECK (error_code IN ('SCAN_FAILED','SCAN_TIMEOUT','SCAN_UNAVAILABLE')),
-            checked_at TEXT,
-            CHECK ((outcome = 'checked' AND image IS NOT NULL AND platform IS NOT NULL
-              AND finding_count IS NOT NULL AND scanner_version IS NOT NULL AND checked_at IS NOT NULL AND error_code IS NULL)
-              OR (outcome = 'failed' AND image IS NULL AND platform IS NULL AND finding_count IS NULL
-              AND scanner_version IS NULL AND checked_at IS NULL AND error_code IS NOT NULL))
-          );
-          CREATE TABLE scan_vuln_findings (
-            scan_id TEXT NOT NULL REFERENCES scans(id), ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 0 AND 999),
-            finding_id TEXT NOT NULL, cve_id TEXT NOT NULL, ecosystem TEXT NOT NULL CHECK (ecosystem IN ('apk','npm')),
-            package_name TEXT NOT NULL, installed_version TEXT NOT NULL,
-            severity TEXT NOT NULL CHECK (severity IN ('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL')),
-            severity_sources TEXT NOT NULL, provenance_ref TEXT NOT NULL, fixed_version TEXT,
-            PRIMARY KEY(scan_id,ordinal), UNIQUE(scan_id,finding_id)
-          );
-          PRAGMA user_version = 8;`);
-  }
-}
-
-function rebuildScanConstraints(db: Database.Database): void {
-  // SQLite cannot alter a CHECK in place; preserve every column, key and row.
-  db.exec(`CREATE TABLE scans_v9 (
-            id TEXT PRIMARY KEY, subject TEXT NOT NULL, idempotency_key TEXT NOT NULL,
-            registry TEXT NOT NULL, repository TEXT NOT NULL, digest TEXT NOT NULL, platform TEXT NOT NULL,
-            state TEXT NOT NULL CHECK (state IN ('queued','running','completed','failed','cancelled','partial')),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, fingerprint TEXT,
-            checks TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL DEFAULT 'image', terminal_at TEXT,
-            UNIQUE(subject,idempotency_key)
-          );
-          INSERT INTO scans_v9(id,subject,idempotency_key,registry,repository,digest,platform,state,
-            created_at,fingerprint,checks,scope,terminal_at)
-            SELECT id,subject,idempotency_key,registry,repository,digest,platform,state,
-              created_at,fingerprint,checks,scope,terminal_at FROM scans;
-          DROP TABLE scans;
-          ALTER TABLE scans_v9 RENAME TO scans;
-          CREATE TABLE scan_results_v9 (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id),
-            check_name TEXT NOT NULL CHECK (check_name = 'secret'),
-            finding_count INTEGER CHECK (finding_count >= 0),
-            coverage TEXT NOT NULL CHECK (coverage = 'image'),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            scanner_version TEXT, outcome TEXT NOT NULL DEFAULT 'unsupported', error_code TEXT,
-            CHECK ((outcome = 'failed' AND finding_count IS NULL) OR
-              (outcome = 'checked' AND finding_count IS NOT NULL) OR outcome NOT IN ('failed','checked'))
-          );
-          INSERT INTO scan_results_v9(scan_id,check_name,finding_count,coverage,created_at,scanner_version,outcome,error_code)
-            SELECT scan_id,check_name,CASE WHEN outcome = 'failed' THEN NULL ELSE finding_count END,
-              coverage,created_at,scanner_version,outcome,error_code FROM scan_results;
-          DROP TABLE scan_results;
-          ALTER TABLE scan_results_v9 RENAME TO scan_results;
-          PRAGMA user_version = 9;`);
-}
-
-function migrateArchiveTables(db: Database.Database, version: number): void {
-  if (version < 10) {
-    db.exec(`CREATE TABLE IF NOT EXISTS scan_archive_results (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id),
-            attempt INTEGER NOT NULL CHECK (attempt > 0),
-            report TEXT NOT NULL CHECK (length(report) <= 2000000)
-          ); PRAGMA user_version = 10;`);
-  }
-
-  if (version < 11) {
-    db.exec(`CREATE TABLE scan_check_results (
-            scan_id TEXT NOT NULL REFERENCES scans(id), check_name TEXT NOT NULL CHECK (check_name = 'config'),
-            attempt INTEGER NOT NULL CHECK (attempt > 0),
-            outcome TEXT NOT NULL CHECK (outcome IN ('checked','unsupported','failed','skipped')),
-            checks_version TEXT NOT NULL CHECK (checks_version = 'image-config-user-v1'),
-            resource_policy_version TEXT NOT NULL CHECK (resource_policy_version = 'image-config-policy-v1'),
-            report TEXT NOT NULL CHECK (length(CAST(report AS BLOB)) <= 16384),
-            checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY(scan_id,check_name)
-          ); PRAGMA user_version = 11;`);
-  }
-
-  if (version < 12) {
-    db.exec(`CREATE TABLE scan_execution_profiles (
-          scan_id TEXT PRIMARY KEY REFERENCES scans(id), binding TEXT NOT NULL CHECK(length(CAST(binding AS BLOB)) <= 1024)
-        ); PRAGMA user_version = 12;`);
-  }
-
-  if (version < 13) {
-    db.exec(`ALTER TABLE scan_vuln_findings ADD COLUMN advisory TEXT
-          CHECK(advisory IS NULL OR length(CAST(advisory AS BLOB)) <= 16384);
-          PRAGMA user_version = 13;`);
-  }
-}
-
-function migrateCvePolicy(db: Database.Database): void {
-  db.exec(`CREATE TABLE scan_cve_policy (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id),
-            policy TEXT NOT NULL CHECK(policy IN ('legacy-db-freshness-v1','cve-db-updated-at-14d-v2')),
-            result_contract_version INTEGER NOT NULL,
-            CHECK((policy='legacy-db-freshness-v1' AND result_contract_version=1) OR
-              (policy='cve-db-updated-at-14d-v2' AND result_contract_version=2))
-          ); CREATE TABLE scan_cve_evidence (
-            scan_id TEXT PRIMARY KEY REFERENCES scans(id), attempt INTEGER NOT NULL CHECK(attempt>0),
-            evidence TEXT NOT NULL CHECK(length(CAST(evidence AS BLOB))<=8192)
-          );`);
-  const insert = db.prepare(
-    'INSERT INTO scan_cve_policy(scan_id,policy,result_contract_version) VALUES (?, ?, 1)',
-  );
-  const existing = db.prepare<[], { id: string; checks: string }>('SELECT id,checks FROM scans').all();
-  for (const row of existing) {
-    if (canonicalChecks(row.checks)?.includes('vuln')) {
-      insert.run(row.id, LEGACY_DB_POLICY);
-    }
-  }
-  db.pragma('user_version = 14');
-}
-
-function migrateCheckpoints(db: Database.Database): void {
-  db.exec(`
-          ALTER TABLE outbox ADD COLUMN lease_token TEXT;
-          CREATE TABLE scan_checkpoints (
-            scan_id TEXT NOT NULL REFERENCES scans(id), attempt INTEGER NOT NULL CHECK(attempt > 0),
-            lease_token TEXT NOT NULL, check_name TEXT NOT NULL CHECK(check_name IN ('secret','sbom','vuln','config')),
-            kind TEXT NOT NULL CHECK(kind IN ('combined','archive','config')),
-            identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 4096),
-            body TEXT NOT NULL CHECK(length(CAST(body AS BLOB)) <= 2000000),
-            evidence_hash TEXT NOT NULL, committed_at INTEGER NOT NULL,
-            PRIMARY KEY(scan_id,attempt,lease_token,check_name)
-          ); PRAGMA user_version = 15;
-        `);
-}
-
-// This is the sole migrator. v2 is an existing baseline; do not run drizzle-kit push.
-function initializeLedgerSchema(
-  db: Database.Database,
-  options: { initializeFindingReviews?: boolean },
-): boolean {
-  // Another process may have initialized this file while this connection waited for the lock.
-  const version = ledgerVersion(db);
-
-  if (
-    version < 0 ||
-    version > 16 ||
-    (version === 16 &&
-      !db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_finding_review_events'")
-        .get())
-  ) {
-    throw new Error('Unsupported ledger version');
-  }
-
-  migrateScanTables(db, version);
-  migratePackageTables(db, version);
-
-  if (version < 9) {
-    rebuildScanConstraints(db);
-  }
-
-  migrateArchiveTables(db, version);
-
-  if (version < 14) {
-    migrateCvePolicy(db);
-  }
-
-  if (version < 15) {
-    migrateCheckpoints(db);
-  }
-
-  // Deploy/recovery is pinned to v15. Only a fresh, explicitly opted-in ledger starts at v16.
-  // Requested image tags are lazy additive metadata created only by an explicit tag write.
-  const createReviewSchema = version === 0 && options.initializeFindingReviews === true;
-
-  if (createReviewSchema) {
-    initFindingReviews(db);
-  }
-
-  if ((db.pragma('foreign_key_check') as unknown[]).length) {
-    throw new Error('Ledger migration foreign key mismatch');
-  }
-
-  return createReviewSchema || version === 16;
 }
 
 // The caller checks the lease in its IMMEDIATE transaction and handles the affected row count.
@@ -1516,17 +1093,13 @@ export class ScanLedger {
     return row.leaseUntil > now ? now : undefined;
   }
 
-  private publicConfigTarget(
-    job: Pick<Job, 'registry' | 'repository' | 'digest' | 'platform' | 'scope'> & {
-      executionProfile?: LocalExecutionBinding;
-    },
-  ): boolean {
+  private publicConfigTarget(job: ScanIdentity & Pick<Job, 'scope' | 'executionProfile'>): boolean {
     // Explicit OCI public composition, not a widening of the default legacy guard.
     return !job.executionProfile && validPublicTarget(job) && admittedConfigTarget(job, true);
   }
 
   private validateArchiveJob(
-    job: Pick<Job, 'registry' | 'repository' | 'digest' | 'platform' | 'scope'>,
+    job: ScanIdentity & Pick<Job, 'scope'>,
     report: ArchiveScanReport,
     binding: LocalExecutionBinding | undefined,
   ): void {
@@ -1535,13 +1108,7 @@ export class ScanLedger {
       ? report.receipt
       : NGINX_ARCHIVE_CANDIDATES.find((candidate) => candidate.digest === report.receipt.digest);
 
-    if (
-      !target ||
-      job.scope !== 'image' ||
-      ['registry', 'repository', 'digest', 'platform'].some(
-        (key) => job[key as keyof typeof job] !== target[key as keyof typeof target],
-      )
-    ) {
+    if (!target || job.scope !== 'image' || IMAGE_IDENTITY_KEYS.some((key) => job[key] !== target[key])) {
       throw new TypeError('Archive job mismatch');
     }
 
@@ -1612,9 +1179,7 @@ export class ScanLedger {
       if (
         included.length !== 1 ||
         included[0] !== check ||
-        ['registry', 'repository', 'digest', 'platform'].some(
-          (key) => report.receipt[key as keyof typeof report.receipt] !== job[key as keyof Job],
-        )
+        IMAGE_IDENTITY_KEYS.some((key) => report.receipt[key] !== job[key])
       ) {
         throw new TypeError('Checkpoint archive mismatch');
       }
@@ -1655,45 +1220,10 @@ export class ScanLedger {
         const item = payload as CombinedOutcome;
 
         if (item.check === 'vuln' && item.outcome === 'checked' && policy === CURRENT_DB_POLICY) {
-          try {
-            payload = { ...item, dbEvidence: finalizeDbEvidence(item.dbEvidence!, committedAt) };
-          } catch (error) {
-            if (!(error instanceof DbUsabilityError)) {
-              throw error;
-            }
-
-            payload = { check: 'vuln', outcome: 'failed', errorCode: 'SCAN_UNAVAILABLE' };
-          }
+          payload = finalizeVulnResult(item, committedAt);
         }
       } else if (kind === 'archive') {
-        const report = payload as ArchiveScanReport;
-
-        if (report.checkedAt > committedAt) {
-          throw new TypeError('Future archive checkpoint');
-        }
-
-        try {
-          if (
-            policy === CURRENT_DB_POLICY &&
-            report.vuln &&
-            report.vuln.outcome !== 'failed' &&
-            report.vuln.db
-          ) {
-            const evidence = finalizeDbEvidence(
-              { db: report.vuln.db, checkedAt: report.checkedAt, dbPolicy: report.vuln.dbPolicy! },
-              committedAt,
-            );
-            payload = { ...report, vuln: { ...report.vuln, dbPolicy: evidence.dbPolicy } };
-          } else {
-            assertArchiveDbFreshness(report, committedAt, policy);
-          }
-        } catch (error) {
-          if (!(error instanceof DbUsabilityError)) {
-            throw error;
-          }
-
-          payload = { ...report, vuln: { outcome: 'failed', reason: 'DB_UNAVAILABLE' } };
-        }
+        payload = finalizeArchiveReport(payload as ArchiveScanReport, policy, committedAt, 'checkpoint');
       }
 
       const rows = this.checkpointRows(job.scanId);
@@ -1707,50 +1237,28 @@ export class ScanLedger {
         const reports = rows
           .filter((row) => row.kind === 'archive')
           .map((row) => JSON.parse(row.body) as ArchiveScanReport);
-        let part = payload as ArchiveScanReport;
-        const size = () =>
-          Buffer.byteLength(JSON.stringify(this.mergeArchiveCheckpoints([...reports, part], false)));
-
-        // Same optional-advisory omission rule as final reports. Reserve the complete
-        // cancellation envelope without ever rewriting an earlier checkpoint.
-        if (size() > 2_000_000 && part.vuln?.outcome === 'checked') {
-          part = { ...part, vuln: { ...part.vuln, findings: part.vuln.findings.map((f) => ({ ...f })) } };
-
-          if (part.vuln?.outcome === 'checked') {
-            for (const finding of [...part.vuln.findings].sort((a, b) =>
-              a.findingId < b.findingId ? 1 : -1,
-            )) {
-              if (!finding.advisory) {
-                continue;
-              }
-
-              finding.advisory = omittedAdvisory('report_budget');
-
-              if (size() <= 2_000_000) {
-                break;
-              }
-            }
-          }
-        }
-
+        const { report: part } = fitArchiveAdvisories(
+          payload as ArchiveScanReport,
+          MAX_ARCHIVE_REPORT_BYTES,
+          (candidate) => jsonBytes(this.mergeArchiveCheckpoints([...reports, candidate], false)),
+        );
         this.mergeArchiveCheckpoints([...reports, part]);
         payload = part;
       }
 
       this.validateCheckpoint(job, check, kind, payload);
-      const identity = JSON.stringify({ subject: context.subject, job }),
-        body = JSON.stringify(payload);
+      const identity = JSON.stringify({ subject: context.subject, job });
+      const body = JSON.stringify(payload);
+      const bodyLimit = kind === 'config' ? MAX_CONFIG_CHECKPOINT_BYTES : MAX_CHECKPOINT_BODY_BYTES;
 
       if (
-        Buffer.byteLength(identity) > 4096 ||
-        Buffer.byteLength(body) > (kind === 'config' ? 16384 : 2_000_000)
+        Buffer.byteLength(identity) > MAX_CHECKPOINT_IDENTITY_BYTES ||
+        Buffer.byteLength(body) > bodyLimit
       ) {
         throw new TypeError('Checkpoint size exceeded');
       }
 
-      const hash = createHash('sha256')
-        .update(JSON.stringify([identity, check, kind, committedAt, body]))
-        .digest('hex');
+      const hash = checkpointHash(identity, check, kind, committedAt, body);
       this.db
         .prepare(
           `INSERT INTO scan_checkpoints(scan_id,attempt,lease_token,check_name,kind,identity,body,evidence_hash,committed_at)
@@ -1792,7 +1300,7 @@ export class ScanLedger {
     // The single archive completion timestamp must remain the CVE evidence timestamp.
     report.checkedAt = (reports.find((part) => part.vuln) ?? reports[reports.length - 1]).checkedAt;
 
-    if (enforceSize && Buffer.byteLength(JSON.stringify(report)) > 2_000_000) {
+    if (enforceSize && jsonBytes(report) > MAX_ARCHIVE_REPORT_BYTES) {
       throw new TypeError('Checkpoint archive size exceeded');
     }
 
@@ -1801,12 +1309,9 @@ export class ScanLedger {
 
   private validatedCheckpoint(scanId: string, row: CheckpointRow): { job: Job; payload: unknown } {
     if (
-      Buffer.byteLength(row.identity) > 4096 ||
-      Buffer.byteLength(row.body) > 2_000_000 ||
-      row.hash !==
-        createHash('sha256')
-          .update(JSON.stringify([row.identity, row.check, row.kind, row.committedAt, row.body]))
-          .digest('hex')
+      Buffer.byteLength(row.identity) > MAX_CHECKPOINT_IDENTITY_BYTES ||
+      Buffer.byteLength(row.body) > MAX_CHECKPOINT_BODY_BYTES ||
+      row.hash !== checkpointHash(row.identity, row.check, row.kind, row.committedAt, row.body)
     ) {
       throw new TypeError('Invalid stored checkpoint');
     }
@@ -1896,37 +1401,7 @@ export class ScanLedger {
         }
       }
 
-      const comparable = (value: typeof previous) => {
-        if (!value || policy !== CURRENT_DB_POLICY) {
-          return value;
-        }
-
-        const { dbPolicy, ...data } = value;
-        void dbPolicy; // The ledger deliberately reevaluates this receipt at each write fence.
-
-        return data;
-      };
-      let comparedFinal = final;
-
-      if (previous?.outcome === 'checked' && final?.outcome === 'checked') {
-        const omitted = omittedAdvisory('report_budget');
-        comparedFinal = {
-          ...final,
-          findings: final.findings.map((finding, index) => {
-            const prior = previous.findings[index];
-
-            // Checkpoint aggregation and final serialization may independently omit
-            // optional metadata, but no other advisory or core finding may change.
-            return prior?.advisory &&
-              finding.advisory &&
-              (isDeepStrictEqual(prior.advisory, omitted) || isDeepStrictEqual(finding.advisory, omitted))
-              ? { ...finding, advisory: prior.advisory }
-              : finding;
-          }),
-        };
-      }
-
-      if (!isDeepStrictEqual(comparable(previous), comparable(comparedFinal))) {
+      if (!sameArchiveVulnerabilities(previous, final, policy)) {
         throw new TypeError('Archive checkpoint outcome mismatch');
       }
     }
@@ -2248,9 +1723,7 @@ export class ScanLedger {
       const insert = this.db.prepare(
         'INSERT INTO scan_findings(scan_id,finding_id,rule_id,line,evidence_ref) VALUES (?,?,?,?,?)',
       );
-      for (const finding of findings) {
-        insert.run(scanId, finding.findingId, finding.ruleId, finding.line, finding.evidenceRef);
-      }
+      insertSecretFindings(insert, scanId, findings);
       const state = this.db
         .prepare(
           `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
@@ -2276,42 +1749,13 @@ export class ScanLedger {
     scannerVersion: string,
     leaseToken: string | undefined,
   ): boolean {
-    if (
-      !sbomObject(sbom, ['image', 'platform', 'os', 'components']) ||
-      typeof sbom.image !== 'string' ||
-      !/^registry-1\.docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/.test(sbom.image) ||
-      sbom.platform !== 'linux/amd64' ||
-      !sbomObject(sbom.os, ['name', 'version']) ||
-      sbom.os.name !== 'alpine' ||
-      !sbomIdentifier(sbom.os.version, 80) ||
-      !Array.isArray(sbom.components) ||
-      sbom.components.length < 1 ||
-      sbom.components.length > MAX_SBOM_COMPONENTS ||
-      scannerVersion !== '0.69.3'
-    ) {
+    validateSbomHeader(sbom);
+
+    if (scannerVersion !== '0.69.3') {
       throw new TypeError('Invalid SBOM');
     }
 
-    const seen = new Set<string>();
-    for (const component of sbom.components) {
-      if (
-        !sbomObject(component, ['ecosystem', 'name', 'version']) ||
-        (component.ecosystem !== 'apk' && component.ecosystem !== 'npm') ||
-        !sbomIdentifier(component.name, 128) ||
-        !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._+-]*$/.test(component.name) ||
-        !sbomIdentifier(component.version, 80)
-      ) {
-        throw new TypeError('Invalid SBOM component');
-      }
-
-      const key = JSON.stringify([component.ecosystem, component.name, component.version]);
-
-      if (seen.has(key)) {
-        throw new TypeError('Duplicate SBOM component');
-      }
-
-      seen.add(key);
-    }
+    validateSbomComponents(sbom.components);
 
     return this.immediate(() => {
       if (!this.liveLease(scanId, attempts, leaseToken)) {
@@ -2335,26 +1779,15 @@ export class ScanLedger {
         throw new Error('Scan SBOM contract mismatch');
       }
 
-      this.db
-        .prepare(
-          `INSERT INTO scan_sbom_results
+      const result = this.db.prepare(
+        `INSERT INTO scan_sbom_results
         (scan_id,image,platform,os_name,os_version,component_count,coverage,outcome,scanner_version,checked_at)
         VALUES (?,?,?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-        )
-        .run(
-          scanId,
-          sbom.image,
-          sbom.platform,
-          sbom.os.name,
-          sbom.os.version,
-          sbom.components.length,
-          scannerVersion,
-        );
+      );
+      insertSbomResult(result, scanId, { sbom, scannerVersion });
       const insert = this.db.prepare(`INSERT INTO scan_sbom_components(scan_id,ordinal,ecosystem,name,version)
         VALUES (?,?,?,?,?)`);
-      sbom.components.forEach((component, ordinal) =>
-        insert.run(scanId, ordinal, component.ecosystem, component.name, component.version),
-      );
+      insertSbomComponents(insert, scanId, sbom.components);
       const state = this.db
         .prepare(
           `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
@@ -2396,33 +1829,15 @@ export class ScanLedger {
     const policy = this.cvePolicy(scanId) ?? LEGACY_DB_POLICY;
     const { requested, checked } = validateStoredArchive(report, policy);
     // Optional report metadata is dropped deterministically before the fenced transaction.
-    const precommitLimit = policy === CURRENT_DB_POLICY ? 1_999_488 : 2_000_000;
-    let body = JSON.stringify(report);
+    const precommitLimit =
+      policy === CURRENT_DB_POLICY ? MAX_ARCHIVE_REPORT_BYTES - 512 : MAX_ARCHIVE_REPORT_BYTES;
+    const prepared = fitArchiveAdvisories(report, precommitLimit);
 
-    if (Buffer.byteLength(body) > precommitLimit && report.vuln?.outcome === 'checked') {
-      report = { ...report, vuln: { ...report.vuln, findings: report.vuln.findings.map((f) => ({ ...f })) } };
-
-      if (report.vuln?.outcome === 'checked') {
-        for (const finding of [...report.vuln.findings].sort((a, b) =>
-          a.findingId < b.findingId ? 1 : -1,
-        )) {
-          if (!finding.advisory) {
-            continue;
-          }
-
-          finding.advisory = omittedAdvisory('report_budget');
-          body = JSON.stringify(report);
-
-          if (Buffer.byteLength(body) <= precommitLimit) {
-            break;
-          }
-        }
-      }
-    }
-
-    if (Buffer.byteLength(body) > precommitLimit) {
+    if (prepared.bytes > precommitLimit) {
       throw new TypeError('Invalid archive result size');
     }
+
+    report = prepared.report;
 
     return this.immediate(() => {
       const evaluatedAt = this.liveAttemptTime(scanId, attempts, leaseToken);
@@ -2469,31 +1884,14 @@ export class ScanLedger {
       }
 
       // Use the one clock capture from the current attempt/lease fence.
-      if (policy === CURRENT_DB_POLICY && report.vuln && report.vuln.outcome !== 'failed' && report.vuln.db) {
-        try {
-          const evidence = finalizeDbEvidence(
-            { db: report.vuln.db, checkedAt: report.checkedAt, dbPolicy: report.vuln.dbPolicy! },
-            evaluatedAt,
-          );
-          report = { ...report, vuln: { ...report.vuln, dbPolicy: evidence.dbPolicy } };
-        } catch (error) {
-          if (!(error instanceof DbUsabilityError)) {
-            throw error;
-          }
-
-          report = { ...report, vuln: { outcome: 'failed', reason: 'DB_UNAVAILABLE' } };
-        }
-      } else {
-        assertArchiveDbFreshness(report, evaluatedAt, policy);
-      }
-
+      report = finalizeArchiveReport(report, policy, evaluatedAt, 'final');
       this.assertArchiveCheckpointConsistency(scanId, report, safeConfig, policy, evaluatedAt);
       const checkedCount =
         checked.length -
         (checked.some((item) => item.check === 'vuln') && report.vuln?.outcome === 'failed' ? 1 : 0);
-      body = JSON.stringify(report);
+      const body = JSON.stringify(report);
 
-      if (Buffer.byteLength(body) > 2_000_000) {
+      if (Buffer.byteLength(body) > MAX_ARCHIVE_REPORT_BYTES) {
         throw new TypeError('Invalid archive result size');
       }
 
@@ -2598,14 +1996,9 @@ export class ScanLedger {
     }
 
     if (
-      ['registry', 'repository', 'digest', 'platform'].some(
-        (key) =>
-          report.receipt[key as keyof typeof report.receipt] !==
-          row[key as 'registry' | 'repository' | 'digest' | 'platform'],
-      ) ||
+      IMAGE_IDENTITY_KEYS.some((key) => report.receipt[key] !== row[key]) ||
       (row.state === 'cancelled'
-        ? requested.length === 0 ||
-          requested.some((check) => !canonicalChecks(row.checks)?.includes(check as CheckName))
+        ? requested.length === 0 || requested.some((check) => !canonicalChecks(row.checks)?.includes(check))
         : JSON.stringify(requested) !==
           JSON.stringify(canonicalChecks(row.checks)?.filter((check) => check !== 'config')))
     ) {
@@ -2701,15 +2094,7 @@ export class ScanLedger {
           return item;
         }
 
-        try {
-          return { ...item, dbEvidence: finalizeDbEvidence(item.dbEvidence!, evaluatedAt) };
-        } catch (error) {
-          if (!(error instanceof DbUsabilityError)) {
-            throw error;
-          }
-
-          return { check: 'vuln', outcome: 'failed', errorCode: 'SCAN_UNAVAILABLE' };
-        }
+        return finalizeVulnResult(item, evaluatedAt);
       });
       const image = `${row.registry}/${row.repository}@${row.digest}`;
       for (const item of outcomes) {
@@ -2792,30 +2177,17 @@ export class ScanLedger {
           .run(scanId, item.findings.length, item.scannerVersion);
         const insert = this.db.prepare(`INSERT INTO scan_findings
             (scan_id,finding_id,rule_id,line,evidence_ref) VALUES (?,?,?,?,?)`);
-        for (const f of item.findings) {
-          insert.run(scanId, f.findingId, f.ruleId, f.line, f.evidenceRef);
-        }
+        insertSecretFindings(insert, scanId, item.findings);
       } else if (item.check === 'sbom') {
-        this.db
-          .prepare(
-            `INSERT INTO scan_sbom_results
+        const result = this.db.prepare(
+          `INSERT INTO scan_sbom_results
             (scan_id,image,platform,os_name,os_version,component_count,coverage,outcome,scanner_version,checked_at)
             VALUES (?,?,?,?,?,?,'image','checked',?,CURRENT_TIMESTAMP)`,
-          )
-          .run(
-            scanId,
-            item.sbom.image,
-            item.sbom.platform,
-            item.sbom.os.name,
-            item.sbom.os.version,
-            item.sbom.components.length,
-            item.scannerVersion,
-          );
+        );
+        insertSbomResult(result, scanId, item);
         const insert = this.db.prepare(`INSERT INTO scan_sbom_components
             (scan_id,ordinal,ecosystem,name,version) VALUES (?,?,?,?,?)`);
-        item.sbom.components.forEach((component, ordinal) =>
-          insert.run(scanId, ordinal, component.ecosystem, component.name, component.version),
-        );
+        insertSbomComponents(insert, scanId, item.sbom.components);
       } else {
         this.db
           .prepare(
@@ -2844,22 +2216,7 @@ export class ScanLedger {
         const insert = this.db.prepare(`INSERT INTO scan_vuln_findings
             (scan_id,ordinal,finding_id,cve_id,ecosystem,package_name,installed_version,severity,severity_sources,provenance_ref,fixed_version,advisory)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-        item.findings.forEach((f, ordinal) =>
-          insert.run(
-            scanId,
-            ordinal,
-            f.findingId,
-            f.cveId,
-            f.ecosystem,
-            f.packageName,
-            f.installedVersion,
-            f.severity,
-            JSON.stringify(f.severitySources),
-            f.provenanceRef,
-            f.fixedVersion,
-            f.advisory == null ? null : JSON.stringify(f.advisory),
-          ),
-        );
+        insertVulnFindings(insert, scanId, item.findings);
       }
     }
 
@@ -2941,22 +2298,7 @@ export class ScanLedger {
       const insert = this.db.prepare(`INSERT INTO scan_vuln_findings
         (scan_id,ordinal,finding_id,cve_id,ecosystem,package_name,installed_version,severity,severity_sources,provenance_ref,fixed_version,advisory)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
-      findings.forEach((finding, ordinal) =>
-        insert.run(
-          scanId,
-          ordinal,
-          finding.findingId,
-          finding.cveId,
-          finding.ecosystem,
-          finding.packageName,
-          finding.installedVersion,
-          finding.severity,
-          JSON.stringify(finding.severitySources),
-          finding.provenanceRef,
-          finding.fixedVersion,
-          finding.advisory == null ? null : JSON.stringify(finding.advisory),
-        ),
-      );
+      insertVulnFindings(insert, scanId, findings);
       const state = this.db
         .prepare(
           `UPDATE scans SET state = 'completed', terminal_at = CURRENT_TIMESTAMP
@@ -2974,34 +2316,7 @@ export class ScanLedger {
     });
   }
 
-  vuln(
-    scanId: string,
-    subject: string,
-    cursor = 0,
-    limit = 50,
-  ):
-    | (
-        | {
-            image: string;
-            platform: 'linux/amd64';
-            findingCount: number;
-            coverage: 'image';
-            outcome: 'checked';
-            scannerVersion: string;
-            checkedAt: string;
-            findings: VulnFinding[];
-            nextCursor: number | null;
-            dbEvidence?: CveDbEvidence;
-          }
-        | {
-            coverage: 'image';
-            outcome: 'failed';
-            errorCode: 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_UNAVAILABLE';
-            findings: [];
-            nextCursor: null;
-          }
-      )
-    | undefined {
+  vuln(scanId: string, subject: string, cursor = 0, limit = 50): VulnPage | undefined {
     validateResultPage(cursor, limit);
     const dataset = this.vulnDataset(scanId, subject);
 
@@ -3101,37 +2416,66 @@ export class ScanLedger {
       return undefined;
     }
 
-    return this.imageReports(scanId, subject).vulnDataset(() => this.cvePolicy(scanId));
+    const reports = this.imageReports(scanId, subject);
+    const row = reports.vulnResult();
+
+    if (!row) {
+      return undefined;
+    }
+
+    // The policy is required even on a failed result, but only after the owner lookup.
+    const policy = this.cvePolicy(scanId);
+
+    if (row.outcome === 'failed') {
+      return { coverage: 'image', outcome: 'failed', errorCode: row.errorCode, findings: [] };
+    }
+
+    // Validate the complete bounded durable dataset before projecting a page.
+    const findings = reports.vulnFindings().map(decodeVulnFinding);
+
+    if (
+      row.platform !== 'linux/amd64' ||
+      row.scannerVersion !== '0.69.3' ||
+      row.findingCount !== findings.length
+    ) {
+      throw new TypeError('Invalid stored vulnerability result');
+    }
+
+    const dbEvidence = vulnEvidence(reports, policy);
+
+    if (dbEvidence && row.checkedAt !== new Date(dbEvidence.checkedAt).toISOString()) {
+      throw new DbPolicyContractError();
+    }
+
+    validateCombined(
+      [
+        {
+          check: 'vuln',
+          outcome: 'checked',
+          image: row.image,
+          scannerVersion: row.scannerVersion,
+          findings,
+          ...(dbEvidence ? { dbEvidence } : {}),
+        },
+      ],
+      undefined,
+      policy,
+    );
+
+    return {
+      image: row.image,
+      platform: row.platform,
+      findingCount: row.findingCount,
+      coverage: 'image',
+      outcome: 'checked',
+      scannerVersion: row.scannerVersion,
+      checkedAt: row.checkedAt,
+      findings,
+      ...(dbEvidence ? { dbEvidence } : {}),
+    };
   }
 
-  sbom(
-    scanId: string,
-    subject: string,
-    cursor = 0,
-    limit = 50,
-  ):
-    | (
-        | {
-            image: string;
-            platform: 'linux/amd64';
-            os: ImageSbom['os'];
-            componentCount: number;
-            coverage: 'image';
-            outcome: 'checked';
-            scannerVersion: string;
-            checkedAt: string;
-            components: SbomComponent[];
-            nextCursor: number | null;
-          }
-        | {
-            coverage: 'image';
-            outcome: 'failed';
-            errorCode: 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_UNAVAILABLE';
-            components: [];
-            nextCursor: null;
-          }
-      )
-    | undefined {
+  sbom(scanId: string, subject: string, cursor = 0, limit = 50): SbomPage | undefined {
     validateResultPage(cursor, limit);
 
     return this.imageReports(scanId, subject).sbomPage(cursor, limit);
@@ -3145,7 +2489,26 @@ export class ScanLedger {
         return report;
       }
 
-      return this.imageReports(scanId, subject).completeSbom(report);
+      const components = this.imageReports(scanId, subject).sbomComponents();
+
+      if (
+        components.length !== report.componentCount ||
+        report.coverage !== 'image' ||
+        report.scannerVersion !== '0.69.3'
+      ) {
+        throw new TypeError('Invalid stored SBOM result');
+      }
+
+      validateCombined([
+        {
+          check: 'sbom',
+          outcome: 'checked',
+          scannerVersion: report.scannerVersion,
+          sbom: { image: report.image, platform: report.platform, os: report.os, components },
+        },
+      ]);
+
+      return { ...report, components, nextCursor: null };
     });
   }
 
@@ -3169,23 +2532,27 @@ export class ScanLedger {
         return { findings: [], coverage };
       }
 
-      return this.imageReports(scanId, subject).completeSecrets(coverage);
+      const findings = this.imageReports(scanId, subject).secretFindings();
+
+      if (
+        findings.length !== coverage.findingCount ||
+        coverage.check !== 'secret' ||
+        coverage.coverage !== 'image' ||
+        coverage.scannerVersion !== '0.69.3' ||
+        coverage.errorCode !== null
+      ) {
+        throw new TypeError('Invalid stored secret result');
+      }
+
+      validateCombined([
+        { check: 'secret', outcome: 'checked', scannerVersion: coverage.scannerVersion, findings },
+      ]);
+
+      return { findings, coverage };
     });
   }
 
-  result(
-    scanId: string,
-    subject: string,
-  ):
-    | {
-        findingCount: number | null;
-        check: string;
-        coverage: string;
-        outcome: string;
-        errorCode: string | null;
-        scannerVersion: string | null;
-      }
-    | undefined {
+  result(scanId: string, subject: string): SecretCoverage | undefined {
     return this.imageReports(scanId, subject).secretCoverage();
   }
 
@@ -3428,10 +2795,7 @@ export class ScanLedger {
   }
 
   /** Direct pinned identity lookup; ownership is part of the query, including queued/config-only scans. */
-  pinnedTarget(
-    scanId: string,
-    subject: string,
-  ): Pick<Job, 'registry' | 'repository' | 'digest' | 'platform'> | undefined {
+  pinnedTarget(scanId: string, subject: string): ScanIdentity | undefined {
     return this.imageReports(scanId, subject).pinnedTarget();
   }
 
@@ -3496,16 +2860,7 @@ export class ScanLedger {
       q?: string;
       cursor?: string;
     } = {},
-  ): {
-    scans: Array<
-      Pick<ScanSummaryRow, 'scanId' | 'state' | 'createdAt'> & {
-        source: 'image' | 'github';
-        target: string;
-        imageTag?: string;
-      }
-    >;
-    nextCursor: string | null;
-  } {
+  ): ScanHistoryPage {
     const search = q.toLowerCase();
 
     return new ScanHistoryReader(this.db, subject).history({ source, state: state ?? null, search }, cursor);
@@ -3595,25 +2950,6 @@ export class ScanLedger {
   }
 }
 
-type LedgerQueries = Pick<Database.Database, 'prepare'>;
-type SecretCoverage = NonNullable<ReturnType<ScanLedger['result']>>;
-type StoredPackageResult<Details> =
-  | { outcome: 'failed'; errorCode: FailureCode }
-  | ({
-      outcome: 'checked';
-      image: string;
-      platform: 'linux/amd64';
-      scannerVersion: string;
-      checkedAt: string;
-    } & Details);
-type StoredSbom = StoredPackageResult<{ osName: string; osVersion: string; componentCount: number }> & {
-  coverage: 'image';
-};
-type StoredVulnFinding = Omit<VulnFinding, 'severitySources' | 'advisory'> & {
-  severitySources: string;
-  advisory: string | null;
-};
-
 function validateResultPage(cursor: number, limit: number): void {
   if (
     !Number.isSafeInteger(cursor) ||
@@ -3624,10 +2960,6 @@ function validateResultPage(cursor: number, limit: number): void {
   ) {
     throw new TypeError('Invalid pagination');
   }
-}
-
-function nextResultCursor(cursor: number, count: number, total: number): number | null {
-  return cursor + count < total ? cursor + count : null;
 }
 
 function decodeVulnFinding({ advisory, ...finding }: StoredVulnFinding): VulnFinding {
@@ -3645,484 +2977,27 @@ function decodeVulnFinding({ advisory, ...finding }: StoredVulnFinding): VulnFin
   };
 }
 
-// Bound to one image and owner. Statements are prepared only on the selected read path,
-// using the caller's connection and any transaction already in progress.
-class ImageReportReader {
-  constructor(
-    private readonly db: LedgerQueries,
-    private readonly scanId: string,
-    private readonly subject: string,
-  ) {}
-
-  private ownedRow<Row>(sql: string): Row | undefined {
-    return this.db
-      .prepare<[string, string, string], Row>(sql)
-      .get(this.scanId, this.subject, GITHUB_SCAN_SCOPE);
+function vulnEvidence(
+  reports: ImageReportReader,
+  policy: CveDbPolicy | undefined,
+): CveDbEvidence | undefined {
+  // A legacy marker cannot erase surviving v2 evidence, even if its attempt link is corrupt.
+  if (policy === LEGACY_DB_POLICY && reports.hasVulnEvidence()) {
+    throw new DbPolicyContractError();
   }
 
-  requestedChecks() {
-    return this.ownedRow<{ checks: string }>(
-      'SELECT checks FROM scans WHERE id = ? AND subject = ? AND scope <> ?',
-    );
+  if (policy !== CURRENT_DB_POLICY) {
+    return undefined;
   }
 
-  pinnedTarget() {
-    return this.ownedRow<ScanIdentity>(
-      'SELECT registry,repository,digest,platform FROM scans WHERE id=? AND subject=? AND scope<>?',
-    );
+  const row = reports.deliveredVulnEvidence();
+
+  if (!row || Buffer.byteLength(row.evidence) > 8192) {
+    throw new DbPolicyContractError();
   }
 
-  creationTime(): string | null {
-    const row = this.ownedRow<{ createdAt: string | null }>(
-      `SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS createdAt
-      FROM scans WHERE id=? AND subject=? AND scope<>?`,
-    );
+  const evidence: unknown = JSON.parse(row.evidence);
+  validateDbEvidence(evidence, CURRENT_DB_POLICY);
 
-    return row?.createdAt ?? null;
-  }
-
-  config(): ImageConfigResult | undefined {
-    const row = this.ownedRow<{ report: string; digest: string; platform: string; checks: string }>(
-      `SELECT r.report,s.digest,s.platform,s.checks FROM scan_check_results r JOIN scans s ON s.id=r.scan_id
-      WHERE s.id=? AND s.subject=? AND s.scope<>? AND r.check_name='config'`,
-    );
-
-    return row
-      ? validateConfigReport(
-          JSON.parse(row.report),
-          row,
-          canonicalChecks(row.checks)?.includes('config') === true,
-        )
-      : undefined;
-  }
-
-  archiveEnvelope() {
-    const row = this.ownedRow<ScanTargetRow & { report: string; state: string }>(
-      `SELECT r.report, s.registry, s.repository, s.digest, s.platform, s.checks, s.scope, s.state FROM scan_archive_results r JOIN scans s ON s.id=r.scan_id
-      WHERE s.id=? AND s.subject=? AND s.scope<>?`,
-    );
-
-    if (!row) {
-      return undefined;
-    }
-
-    if (Buffer.byteLength(row.report) > 2_000_000) {
-      throw new TypeError('Invalid stored archive size');
-    }
-
-    const report: ArchiveScanReport = JSON.parse(row.report);
-
-    return { row, report };
-  }
-
-  secretCoverage(): SecretCoverage | undefined {
-    return this.ownedRow<SecretCoverage>(
-      `SELECT r.finding_count AS findingCount, r.check_name AS 'check', r.coverage,
-      r.outcome, r.error_code AS errorCode, r.scanner_version AS scannerVersion
-      FROM scan_results r JOIN scans s ON s.id = r.scan_id
-      WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`,
-    );
-  }
-
-  secretPage(cursor: number, limit: number) {
-    const rows = this.db
-      .prepare<[string, string, string, number, number], SecretFinding>(
-        `SELECT f.finding_id AS findingId, f.rule_id AS ruleId, f.line, f.evidence_ref AS evidenceRef
-      FROM scan_findings f JOIN scans s ON s.id = f.scan_id WHERE s.id = ? AND s.subject = ? AND s.scope <> ?
-      ORDER BY f.finding_id LIMIT ? OFFSET ?`,
-      )
-      .all(this.scanId, this.subject, GITHUB_SCAN_SCOPE, limit + 1, cursor);
-
-    return { findings: rows.slice(0, limit), nextCursor: rows.length > limit ? cursor + limit : null };
-  }
-
-  completeSecrets(coverage: SecretCoverage) {
-    const findings = this.db
-      .prepare<[string], SecretFinding>(
-        `SELECT finding_id AS findingId, rule_id AS ruleId, line, evidence_ref AS evidenceRef
-        FROM scan_findings WHERE scan_id = ? ORDER BY finding_id LIMIT 1001`,
-      )
-      .all(this.scanId);
-
-    if (
-      findings.length !== coverage.findingCount ||
-      coverage.check !== 'secret' ||
-      coverage.coverage !== 'image' ||
-      coverage.scannerVersion !== '0.69.3' ||
-      coverage.errorCode !== null
-    ) {
-      throw new TypeError('Invalid stored secret result');
-    }
-
-    validateCombined([
-      { check: 'secret', outcome: 'checked', scannerVersion: coverage.scannerVersion, findings },
-    ]);
-
-    return { findings, coverage };
-  }
-
-  sbomPage(cursor: number, limit: number): ReturnType<ScanLedger['sbom']> {
-    const row = this.ownedRow<StoredSbom>(
-      `SELECT r.image, r.platform, r.os_name AS osName, r.os_version AS osVersion,
-      r.component_count AS componentCount, r.coverage, r.outcome, r.scanner_version AS scannerVersion,
-      r.checked_at AS checkedAt, r.error_code AS errorCode FROM scan_sbom_results r JOIN scans s ON s.id = r.scan_id
-      WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`,
-    );
-
-    if (!row) {
-      return undefined;
-    }
-
-    if (row.outcome === 'failed') {
-      return {
-        coverage: row.coverage,
-        outcome: 'failed',
-        errorCode: row.errorCode,
-        components: [],
-        nextCursor: null,
-      };
-    }
-
-    const components = this.db
-      .prepare<[string, number, number], SbomComponent>(
-        `SELECT ecosystem,name,version FROM scan_sbom_components
-      WHERE scan_id = ? AND ordinal >= ? ORDER BY ordinal LIMIT ?`,
-      )
-      .all(this.scanId, cursor, limit);
-
-    return {
-      image: row.image,
-      platform: row.platform,
-      os: { name: row.osName, version: row.osVersion },
-      componentCount: row.componentCount,
-      coverage: row.coverage,
-      outcome: 'checked',
-      scannerVersion: row.scannerVersion,
-      checkedAt: row.checkedAt,
-      components,
-      nextCursor: nextResultCursor(cursor, components.length, row.componentCount),
-    };
-  }
-
-  completeSbom(report: Extract<ReturnType<ScanLedger['sbom']>, { outcome: 'checked' }>) {
-    const components = this.db
-      .prepare<[string], SbomComponent>(
-        `SELECT ecosystem,name,version FROM scan_sbom_components
-        WHERE scan_id = ? ORDER BY ordinal LIMIT 1001`,
-      )
-      .all(this.scanId);
-
-    if (
-      components.length !== report.componentCount ||
-      report.coverage !== 'image' ||
-      report.scannerVersion !== '0.69.3'
-    ) {
-      throw new TypeError('Invalid stored SBOM result');
-    }
-
-    validateCombined([
-      {
-        check: 'sbom',
-        outcome: 'checked',
-        scannerVersion: report.scannerVersion,
-        sbom: { image: report.image, platform: report.platform, os: report.os, components },
-      },
-    ]);
-
-    return { ...report, components, nextCursor: null };
-  }
-
-  vulnDataset(readPolicy: () => CveDbPolicy | undefined): VulnDataset | undefined {
-    const row = this.ownedRow<StoredPackageResult<{ findingCount: number }>>(
-      `SELECT r.image,r.platform,r.finding_count AS findingCount,
-      r.outcome, r.scanner_version AS scannerVersion, r.checked_at AS checkedAt, r.error_code AS errorCode
-      FROM scan_vuln_results r JOIN scans s ON s.id = r.scan_id WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`,
-    );
-
-    if (!row) {
-      return undefined;
-    }
-
-    // The policy is required even on a failed result, but only after the owner lookup.
-    const policy = readPolicy();
-
-    if (row.outcome === 'failed') {
-      return { coverage: 'image', outcome: 'failed', errorCode: row.errorCode, findings: [] };
-    }
-
-    // Validate the complete bounded durable dataset before projecting a page.
-    const findings = this.vulnFindings();
-
-    if (
-      row.platform !== 'linux/amd64' ||
-      row.scannerVersion !== '0.69.3' ||
-      row.findingCount !== findings.length
-    ) {
-      throw new TypeError('Invalid stored vulnerability result');
-    }
-
-    const dbEvidence = this.vulnEvidence(policy);
-
-    if (dbEvidence && row.checkedAt !== new Date(dbEvidence.checkedAt).toISOString()) {
-      throw new DbPolicyContractError();
-    }
-
-    validateCombined(
-      [
-        {
-          check: 'vuln',
-          outcome: 'checked',
-          image: row.image,
-          scannerVersion: row.scannerVersion,
-          findings,
-          ...(dbEvidence ? { dbEvidence } : {}),
-        },
-      ],
-      undefined,
-      policy,
-    );
-
-    return {
-      image: row.image,
-      platform: row.platform,
-      findingCount: row.findingCount,
-      coverage: 'image',
-      outcome: 'checked',
-      scannerVersion: row.scannerVersion,
-      checkedAt: row.checkedAt,
-      findings,
-      ...(dbEvidence ? { dbEvidence } : {}),
-    };
-  }
-
-  private vulnFindings(): VulnFinding[] {
-    return this.db
-      .prepare<[string], StoredVulnFinding>(
-        `SELECT finding_id AS findingId, cve_id AS cveId, ecosystem,
-      package_name AS packageName, installed_version AS installedVersion, severity,
-      severity_sources AS severitySources, provenance_ref AS provenanceRef, fixed_version AS fixedVersion, advisory
-      FROM scan_vuln_findings WHERE scan_id = ? ORDER BY ordinal LIMIT 1001`,
-      )
-      .all(this.scanId)
-      .map(decodeVulnFinding);
-  }
-
-  private vulnEvidence(policy: CveDbPolicy | undefined): CveDbEvidence | undefined {
-    // A legacy marker cannot erase surviving v2 evidence, even if its attempt link is corrupt.
-    if (
-      policy === LEGACY_DB_POLICY &&
-      this.db.prepare('SELECT 1 FROM scan_cve_evidence WHERE scan_id=?').get(this.scanId)
-    ) {
-      throw new DbPolicyContractError();
-    }
-
-    if (policy !== CURRENT_DB_POLICY) {
-      return undefined;
-    }
-
-    const row = this.db
-      .prepare<[string], { evidence: string }>(
-        `SELECT e.evidence FROM scan_cve_evidence e JOIN outbox o ON o.scan_id=e.scan_id
-          WHERE e.scan_id=? AND e.attempt=o.attempts AND o.delivered_at IS NOT NULL`,
-      )
-      .get(this.scanId);
-
-    if (!row || Buffer.byteLength(row.evidence) > 8192) {
-      throw new DbPolicyContractError();
-    }
-
-    const evidence: unknown = JSON.parse(row.evidence);
-    validateDbEvidence(evidence, CURRENT_DB_POLICY);
-
-    return evidence;
-  }
-}
-
-function hasRequestedTagsTable(db: LedgerQueries): boolean {
-  // Never cache absence: another already-open connection may create the table on its first tag write.
-  const row = db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_requested_tags'")
-    .get();
-
-  return row !== undefined;
-}
-
-type HistoryFilter = {
-  source: 'all' | 'image' | 'github';
-  state: GitHubScanSummary['state'] | null;
-  search: string;
-};
-type HistoryPosition = { bound: number | null; before: number | null };
-type HistoryRow = Omit<ReturnType<ScanLedger['listScanHistory']>['scans'][number], 'imageTag'> & {
-  createdSeq: number;
-  imageTag: string | null;
-};
-const HISTORY_PAGE_SIZE = 25;
-
-function historyPosition(
-  cursor: string | undefined,
-  cursorHash: (bound: number, before: number) => string,
-): HistoryPosition {
-  if (cursor === undefined) {
-    return { bound: null, before: null };
-  }
-
-  if (!/^[A-Za-z0-9_-]{1,106}$/.test(cursor)) {
-    throw new TypeError('Invalid scan history cursor');
-  }
-
-  const decoded = Buffer.from(cursor, 'base64url');
-  const position = /^1:([1-9]\d{0,15}):([1-9]\d{0,15}):([A-Za-z0-9_-]{43})$/.exec(decoded.toString('utf8'));
-
-  if (!position || decoded.toString('base64url') !== cursor) {
-    throw new TypeError('Invalid scan history cursor');
-  }
-
-  const bound = Number(position[1]);
-  const before = Number(position[2]);
-
-  if (
-    !Number.isSafeInteger(bound) ||
-    !Number.isSafeInteger(before) ||
-    before >= bound ||
-    position[3] !== cursorHash(bound, before)
-  ) {
-    throw new TypeError('Invalid scan history cursor');
-  }
-
-  return { bound, before };
-}
-
-function historySummary({ scanId, source, target, state, createdAt, imageTag }: HistoryRow) {
-  const tag = source === 'image' ? storedImageTag(imageTag) : undefined;
-
-  return { scanId, source, target, state, createdAt, ...(tag === undefined ? {} : { imageTag: tag }) };
-}
-
-class ScanHistoryReader {
-  constructor(
-    private readonly db: LedgerQueries,
-    private readonly subject: string,
-  ) {}
-
-  private tagProjection() {
-    const tags = hasRequestedTagsTable(this.db);
-
-    return {
-      tagColumn: tags ? 't.tag' : 'NULL',
-      tagJoin: tags ? 'LEFT JOIN scan_requested_tags t ON t.scan_id=s.id ' : '',
-    };
-  }
-
-  // The scope-wide bound is only read for the first page. Subsequent cursors pin the same event sequence.
-  private latestSequence(scopeOperator: '=' | '<>'): number {
-    const row = this.db
-      .prepare<[string], { bound: number | null }>(
-        `SELECT max(e.seq) AS bound FROM scan_events e JOIN scans s ON s.id=e.scan_id
-        WHERE s.scope ${scopeOperator} ?`,
-      )
-      .get(GITHUB_SCAN_SCOPE);
-
-    return row!.bound ?? 0;
-  }
-
-  page(source: 'image' | 'github', cursor: string | undefined, limit: number) {
-    if (
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 100 ||
-      (cursor !== undefined && !/^[1-9]\d{0,14}:[1-9]\d{0,14}$/.test(cursor))
-    ) {
-      throw new TypeError('Invalid pagination');
-    }
-
-    const scopeOperator = source === 'github' ? '=' : '<>';
-    const bound = cursor ? Number(cursor.split(':')[0]) : this.latestSequence(scopeOperator);
-    const last = cursor ? Number(cursor.split(':')[1]) : bound + 1;
-
-    if (!Number.isSafeInteger(bound) || !Number.isSafeInteger(last) || last > bound + 1) {
-      throw new TypeError('Invalid pagination');
-    }
-
-    // The first event is an AUTOINCREMENT sequence, unlike SQLite's reusable rowid.
-    // A scan accepted during pagination cannot enter a prior snapshot, even after prune.
-    const { tagColumn, tagJoin } = this.tagProjection();
-    const rows = this.db
-      .prepare<[string, string, number, number, number], ScanSummaryRow & { createdSeq: number }>(
-        `SELECT e.seq AS createdSeq,s.id AS scanId,s.registry,s.repository,s.state,s.digest,s.platform,s.checks,
-      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt, ${tagColumn} AS imageTag
-      FROM scans s ${tagJoin}JOIN scan_events e ON e.seq =
-        (SELECT min(seq) FROM scan_events WHERE scan_id = s.id)
-      WHERE s.subject=? AND s.scope ${scopeOperator} ? AND e.seq<=? AND e.seq<? ORDER BY e.seq DESC LIMIT ?`,
-      )
-      .all(this.subject, GITHUB_SCAN_SCOPE, bound, last, limit + 1);
-
-    return {
-      rows: rows.slice(0, limit),
-      nextCursor: rows.length > limit ? `${bound}:${rows[limit - 1].createdSeq}` : null,
-    };
-  }
-
-  history(filter: HistoryFilter, cursor: string | undefined): ReturnType<ScanLedger['listScanHistory']> {
-    const { source, state, search } = filter;
-    const cursorHash = (bound: number, before: number) =>
-      createHash('sha256')
-        .update(JSON.stringify([this.subject, source, state, search, bound, before]))
-        .digest('base64url');
-    const position = historyPosition(cursor, cursorHash);
-    const rows = this.historyRows(filter, position);
-    const scans = rows.slice(0, HISTORY_PAGE_SIZE).map(historySummary);
-
-    if (rows.length <= HISTORY_PAGE_SIZE) {
-      return { scans, nextCursor: null };
-    }
-
-    const newest = position.bound ?? rows[0].createdSeq;
-    const last = rows[HISTORY_PAGE_SIZE - 1].createdSeq;
-    const nextCursor = Buffer.from(`1:${newest}:${last}:${cursorHash(newest, last)}`).toString('base64url');
-
-    return { scans, nextCursor };
-  }
-
-  private historyRows(filter: HistoryFilter, position: HistoryPosition): HistoryRow[] {
-    // Order by the first event so a state change never moves an existing scan to a different position.
-    // The pinned references are ASCII. instr treats '%' and '_' as ordinary search characters.
-    const { tagColumn, tagJoin } = this.tagProjection();
-    const parameters = {
-      subject: this.subject,
-      source: filter.source,
-      state: filter.state,
-      search: filter.search,
-      bound: position.bound,
-      before: position.before,
-      githubScope: GITHUB_SCAN_SCOPE,
-      fetchLimit: HISTORY_PAGE_SIZE + 1,
-    };
-
-    return this.db
-      .prepare<typeof parameters, HistoryRow>(
-        `
-      WITH history AS (
-        SELECT e.seq AS createdSeq, s.id AS scanId, s.state, ${tagColumn} AS imageTag,
-          CASE WHEN s.scope=@githubScope THEN 'github' ELSE 'image' END AS source,
-          CASE WHEN s.scope=@githubScope
-            THEN 'https://' || s.registry || '/' || s.repository || '/commit/' || s.digest
-            ELSE s.registry || '/' || s.repository || '@' || s.digest END AS target,
-          CASE WHEN s.scope=@githubScope
-            THEN 'https://' || s.registry || '/' || s.repository || '/commit/' || s.digest
-            ELSE s.registry || '/' || s.repository || '@' || s.digest ||
-              CASE WHEN ${tagColumn} IS NOT NULL THEN ' ' || s.registry || '/' || s.repository || ':' || ${tagColumn} || '@' || s.digest ELSE '' END
-          END AS searchTarget,
-          strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt
-        FROM scans s ${tagJoin}JOIN scan_events e ON e.seq = (SELECT min(seq) FROM scan_events WHERE scan_id=s.id)
-        WHERE s.subject=@subject AND (@state IS NULL OR s.state=@state)
-          AND (@bound IS NULL OR e.seq<=@bound) AND (@before IS NULL OR e.seq<@before)
-      )
-      SELECT scanId, source, target, state, createdAt, imageTag, createdSeq FROM history
-      WHERE (@source='all' OR source=@source) AND (@search='' OR instr(lower(searchTarget), @search)>0)
-      ORDER BY createdSeq DESC LIMIT @fetchLimit
-    `,
-      )
-      .all(parameters);
-  }
+  return evidence;
 }

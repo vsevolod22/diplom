@@ -43,8 +43,7 @@ import type { ReportKind } from './report-query.js';
 import { ScanReportReader } from './scan-report-reader.js';
 import type { ScanSessionGuard } from './browser-scan-session.js';
 import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
-import { archiveCoverage, configCoverage, pageCoverage } from './scan-check-coverage.js';
-import { archiveStatus, imageStatus } from './scan-status.js';
+import { projectScanStatus } from './scan-service-status.js';
 import { eligibilityProfileName, receipt, type Receipt } from './scan-names.js';
 import {
   assertScanId,
@@ -55,23 +54,14 @@ import {
 } from './scan-parameters.js';
 import {
   cancellationResponse,
-  eligibilityLimit,
   eligibilityResponse,
   findingReviewException,
   unavailable,
 } from './scan-responses.js';
-import {
-  isTerminalScanState,
-  SCAN_ERROR_FRAME,
-  SCAN_HEARTBEAT_FRAME,
-  SCAN_RETRY_FRAME,
-  scanEventFrame,
-  scanStreamHeaders,
-} from './scan-event-format.js';
+import { EligibilityProbes } from './scan-service-eligibility.js';
+import { streamScanEvents } from './scan-service-events.js';
 
 const allowed = new Set(['registry-1.docker.io']);
-// Leave time to send a structured response before the browser ingress's 15 s deadline.
-const ELIGIBILITY_DEADLINE_MS = 13_000;
 
 function dbStillUsable(identity: Readonly<VerifiedDbIdentity> | boolean | undefined): boolean {
   if (!identity || typeof identity !== 'object') {
@@ -371,47 +361,10 @@ export class ScansService {
     }
   }
 
-  private readonly eligibilityRates = new Map<string, { until: number; count: number; active: number }>();
-  private eligibilityActive = 0;
+  private readonly eligibilityProbes = new EligibilityProbes();
+
   protected eligibilityNow(): number {
     return Date.now();
-  }
-
-  // Unsupported requests count towards the rate limit, but only probes occupy a slot.
-  private chargeEligibilityAttempt(identity: Identity) {
-    const now = this.eligibilityNow();
-    for (const [subject, rate] of this.eligibilityRates) {
-      if (!rate.active && rate.until <= now) {
-        this.eligibilityRates.delete(subject);
-      }
-    }
-    let rate = this.eligibilityRates.get(identity.subject);
-
-    if (!rate) {
-      if (this.eligibilityRates.size >= 1024) {
-        throw eligibilityLimit('capacity', 60);
-      }
-
-      rate = { until: now + 60_000, count: 0, active: 0 };
-      this.eligibilityRates.set(identity.subject, rate);
-    }
-
-    // Keep the same entry while old work finishes: replacing it would lose active
-    // accounting. Rollover and admission are synchronous, before the first await.
-    if (rate.until <= now) {
-      rate.until = now + 60_000;
-      rate.count = 0;
-    }
-
-    if (++rate.count > 30) {
-      throw eligibilityLimit('rate', Math.max(1, Math.min(60, Math.ceil((rate.until - now) / 1000))));
-    }
-
-    if (rate.active >= 2 || this.eligibilityActive >= 8) {
-      throw eligibilityLimit('concurrency', 1);
-    }
-
-    return rate;
   }
 
   async eligibility(identity: Identity, body: unknown) {
@@ -420,7 +373,7 @@ export class ScansService {
     }
 
     const { input, request } = parseEligibilityRequest(body, allowed);
-    const rate = this.chargeEligibilityAttempt(identity);
+    const rate = this.eligibilityProbes.charge(identity, this.eligibilityNow());
     const allowedReference = this.acceptsReferenceInput(input.imageReference, request.reference);
     const allowedCheckSets = allowedReference ? this.allowedCheckSets(request.reference) : [];
     const binding = allowedReference ? this.executionBinding(request.reference) : undefined;
@@ -440,23 +393,7 @@ export class ScansService {
       return result('UNSUPPORTED_SCAN');
     }
 
-    rate.active++;
-    this.eligibilityActive++;
-    const controller = new AbortController();
-    const timedOut = () =>
-      result(
-        'SCANNER_UNAVAILABLE',
-        this.imageFailureDetailsEnabled() ? { reason: 'DEADLINE_EXCEEDED', stage: 'inspection' } : undefined,
-      );
-    let timer: ReturnType<typeof setTimeout>;
-    const deadline = new Promise<ReturnType<typeof result>>((resolve) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        resolve(timedOut());
-      }, ELIGIBILITY_DEADLINE_MS);
-    });
-    const signal = controller.signal;
-    const probe = (async () => {
+    const probe = async (signal: AbortSignal) => {
       if (!this.ledgerStore.ledger || !(await this.readiness())) {
         return result('SCANNER_UNAVAILABLE');
       }
@@ -488,23 +425,9 @@ export class ScansService {
       }
 
       return result('READY');
-    })()
-      .catch((error) =>
-        signal.aborted
-          ? timedOut()
-          : result(
-              'SCANNER_UNAVAILABLE',
-              this.imageFailureDetailsEnabled() ? imageFailureDetail(error) : undefined,
-            ),
-      )
-      .finally(() => {
-        // A timed-out health check or DB verification still occupies its slot until it settles.
-        clearTimeout(timer);
-        rate.active--;
-        this.eligibilityActive--;
-      });
+    };
 
-    return Promise.race([probe, deadline]);
+    return this.eligibilityProbes.run(rate, probe, result, () => this.imageFailureDetailsEnabled());
   }
 
   // Resolve on demand, including for proof fixtures that bypass the constructor.
@@ -549,51 +472,30 @@ export class ScansService {
     identity: Identity,
     scanId: string,
     project: (
-      status: ReturnType<ScansService['projectStatus']>,
+      status: ReturnType<typeof projectScanStatus>,
       archive: ScanStatusSnapshot['archive'],
       ledger: ScanLedger,
     ) => T,
   ): T {
     assertScanId(scanId);
     const ledger = this.requireLedger();
-    const response = ledger.readStatusSnapshot(scanId, identity.subject, (source) =>
-      project(this.projectStatus(ledger, identity, scanId, source), source.archive, ledger),
-    );
+    const response = ledger.readStatusSnapshot(scanId, identity.subject, (source) => {
+      const status = projectScanStatus(
+        ledger,
+        identity,
+        scanId,
+        source,
+        () => !!this.ledgerStore.findingReviewLedger,
+      );
+
+      return project(status, source.archive, ledger);
+    });
 
     if (response === undefined) {
       throw new NotFoundException();
     }
 
     return response;
-  }
-
-  private projectStatus(
-    ledger: ScanLedger,
-    identity: Identity,
-    scanId: string,
-    { scan, createdAt, checks, progress, config, archive }: ScanStatusSnapshot,
-  ) {
-    const analystReviewAvailable = scan.state === 'completed' && !!this.ledgerStore.findingReviewLedger;
-    const context = { scanId, scan, createdAt, checks, progress, config, analystReviewAvailable };
-    const configStatus = configCoverage(config);
-
-    if (archive) {
-      const perCheck = archiveCoverage(checks, archive, configStatus);
-      const executionProfile = ledger.executionProfile(scanId);
-
-      return archiveStatus(context, archive, perCheck, executionProfile);
-    }
-
-    const sbom = pageCoverage({ kind: 'sbom', page: ledger.sbom(scanId, identity.subject) });
-    const secret = ledger.result(scanId, identity.subject);
-    const vuln = checks.includes('vuln') ? ledger.vuln(scanId, identity.subject, 0, 1) : undefined;
-
-    return imageStatus(context, {
-      secret: secret ?? null,
-      sbom,
-      vuln: pageCoverage({ kind: 'vuln', page: vuln }),
-      config: configStatus,
-    });
   }
 
   private get reportReader() {
@@ -686,6 +588,28 @@ export class ScansService {
   private activeStreams = 0;
   private readonly streamsBySubject = new Map<string, number>();
 
+  private acquireStreamSlot(subject: string): () => void {
+    const subjectStreams = this.streamsBySubject.get(subject) ?? 0;
+
+    if (this.activeStreams >= 64 || subjectStreams >= 6) {
+      throw new HttpException({ errorCode: 'SCAN_STREAM_CAPACITY' }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    this.activeStreams++;
+    this.streamsBySubject.set(subject, subjectStreams + 1);
+
+    return () => {
+      this.activeStreams--;
+      const remaining = this.streamsBySubject.get(subject)! - 1;
+
+      if (remaining === 0) {
+        this.streamsBySubject.delete(subject);
+      } else {
+        this.streamsBySubject.set(subject, remaining);
+      }
+    };
+  }
+
   events(
     identity: Identity,
     scanId: string,
@@ -694,7 +618,7 @@ export class ScansService {
     guard: ScanSessionGuard = (action) => action(),
   ): void {
     assertScanId(scanId);
-    let cursor = parseEventCursor(lastId);
+    const cursor = parseEventCursor(lastId);
     const ledger = this.requireLedger();
     guard(() => undefined);
     // Validate ownership and the cursor before writing any SSE headers. Raw SQLite errors
@@ -710,143 +634,8 @@ export class ScansService {
 
       throw unavailable();
     }
-    const subject = identity.subject;
-    const subjectStreams = this.streamsBySubject.get(subject) ?? 0;
 
-    if (this.activeStreams >= 64 || subjectStreams >= 6) {
-      throw new HttpException({ errorCode: 'SCAN_STREAM_CAPACITY' }, HttpStatus.TOO_MANY_REQUESTS);
-    }
-
-    this.activeStreams++;
-    this.streamsBySubject.set(subject, subjectStreams + 1);
-    let closed = false;
-    let lastHeartbeat = Date.now();
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    const cleanup = () => {
-      if (closed) {
-        return;
-      }
-
-      closed = true;
-
-      if (timer) {
-        clearInterval(timer);
-      }
-
-      if (deadline) {
-        clearTimeout(deadline);
-      }
-
-      response.off('close', cleanup);
-      this.activeStreams--;
-      const remaining = this.streamsBySubject.get(subject)! - 1;
-
-      if (remaining === 0) {
-        this.streamsBySubject.delete(subject);
-      } else {
-        this.streamsBySubject.set(subject, remaining);
-      }
-    };
-    const end = () => {
-      cleanup();
-
-      if (!response.destroyed) {
-        response.end();
-      }
-    };
-    const write = (chunk: string): boolean => {
-      if (closed || response.destroyed) {
-        cleanup();
-
-        return false;
-      }
-
-      try {
-        // Do not queue unbounded data for a slow reader. Reconnect will replay from ledger.
-        if (!guard(() => response.write(chunk))) {
-          end();
-
-          return false;
-        }
-
-        return true;
-      } catch {
-        end();
-
-        return false;
-      }
-    };
-    const poll = () => {
-      if (closed) {
-        return;
-      }
-
-      try {
-        // Idle streams must close after revocation too, without waiting for a new event.
-        guard(() => undefined);
-        const events = ledger.events(scanId, identity.subject, cursor);
-
-        if (!events) {
-          end();
-
-          return;
-        } // deleted/pruned or no longer visible
-
-        for (const event of events) {
-          if (!write(scanEventFrame(scanId, event))) {
-            return;
-          }
-
-          cursor = event.id;
-
-          if (isTerminalScanState(event.state)) {
-            end();
-
-            return;
-          }
-        }
-
-        // A terminal transition may have committed after the last event read. It is
-        // already in the ledger, or the cursor is past it (reconnect after terminal).
-        // Drain full pages before checking the snapshot, so the last event is not lost.
-        if (
-          events.length < 100 &&
-          isTerminalScanState(ledger.state(scanId, identity.subject)) &&
-          ledger.events(scanId, identity.subject, cursor)?.length === 0
-        ) {
-          end();
-
-          return;
-        }
-
-        if (Date.now() - lastHeartbeat >= 15_000) {
-          if (!write(SCAN_HEARTBEAT_FRAME)) {
-            return;
-          }
-
-          lastHeartbeat = Date.now();
-        }
-      } catch {
-        write(SCAN_ERROR_FRAME);
-        end();
-      }
-    };
-    response.on('close', cleanup);
-    try {
-      guard(() => response.writeHead(200, scanStreamHeaders()));
-
-      if (!write(SCAN_RETRY_FRAME)) {
-        return;
-      }
-
-      timer = setInterval(poll, 1000);
-      deadline = setTimeout(end, 120_000);
-      // Read again after attaching the disconnect listener and starting polling: any
-      // transition between validation and attachment is replayed by this read.
-      poll();
-    } catch {
-      end();
-    }
+    const releaseSlot = this.acquireStreamSlot(identity.subject);
+    streamScanEvents({ ledger, identity, scanId, cursor }, response, guard, releaseSlot);
   }
 }

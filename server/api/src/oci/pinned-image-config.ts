@@ -5,7 +5,7 @@ import { fail, POLICY } from '../image-config/policy.js';
 import { NGINX_ARCHIVE_CANDIDATES } from './bounded-image-archive.js';
 import { validPublicTarget } from './public-image-policy.js';
 import { dockerHubManifestFetch, gatewayGet } from './gateway-transport.js';
-import type { Job } from '../ledger/ledger.js';
+import type { Job } from '../ledger/ledger-scans.js';
 
 export const CONFIG_LOAD_MS = 30_000;
 export const CONFIG_LOAD_REQUESTS = 8;
